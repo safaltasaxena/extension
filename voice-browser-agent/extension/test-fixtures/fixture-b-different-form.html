@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<!--
+  Test Fixture B — Different DOM structure form.
+  Uses different field names, nesting, and layout to verify generic extraction.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Fixture B — Different Structure</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 600px; margin: 2em auto; }
+    .field-group { margin: 1.2em 0; padding: 0.8em; border: 1px solid #ddd; border-radius: 4px; }
+    .field-group label { font-weight: 600; }
+    .field-group input, .field-group select, .field-group textarea {
+      display: block; width: 100%; margin-top: 0.3em; box-sizing: border-box;
+    }
+  </style>
+</head>
+<body>
+  <h1>Product Feedback</h1>
+  <h2>Tell us what you think</h2>
+
+  <form id="feedbackForm">
+    <div class="field-group">
+      <label for="productName">Product Name</label>
+      <input type="text" id="productName" name="product_name" placeholder="e.g. Widget Pro">
+    </div>
+
+    <div class="field-group">
+      <label for="rating">Rating</label>
+      <select id="rating" name="rating">
+        <option value="">Choose a rating</option>
+        <option value="5">★★★★★ Excellent</option>
+        <option value="4">★★★★ Good</option>
+        <option value="3">★★★ Average</option>
+        <option value="2">★★ Poor</option>
+        <option value="1">★ Terrible</option>
+      </select>
+    </div>
+
+    <div class="field-group">
+      <label for="comments">Comments</label>
+      <textarea id="comments" name="comments" rows="4" placeholder="Your detailed feedback..."></textarea>
+    </div>
+
+    <div class="field-group">
+      <label for="purchaseDate">Purchase Date</label>
+      <input type="date" id="purchaseDate" name="purchase_date">
+    </div>
+
+    <div class="field-group">
+      <label>Would you recommend?</label>
+      <label><input type="radio" name="recommend" value="yes"> Yes</label>
+      <label><input type="radio" name="recommend" value="no"> No</label>
+      <label><input type="radio" name="recommend" value="maybe"> Maybe</label>
+    </div>
+
+    <div class="field-group">
+      <label><input type="checkbox" id="followUp" name="follow_up" value="yes"> I am available for follow-up</label>
+    </div>
+
+    <div class="field-group">
+      <label for="contactEmail">Contact Email (optional)</label>
+      <input type="email" id="contactEmail" name="contact_email" placeholder="your@email.com">
+    </div>
+
+    <button type="button" id="submitBtn" onclick="submitFeedback()">Send Feedback</button>
+  </form>
+
+  <div id="confirmation" style="display:none; margin-top:1em; padding:1em; background:#e8f5e9; border:1px solid #4caf50;">
+    Thank you for your feedback!
+  </div>
+
+  <script>
+    function submitFeedback() {
+      document.getElementById('confirmation').style.display = 'block';
+    }
+  </script>
+</body>
+</html>

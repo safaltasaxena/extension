@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<!--
+  Test Fixture C — Dynamic page.
+  Clicking buttons reveals new controls to test observation refreshing.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Fixture C — Dynamic Controls</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 600px; margin: 2em auto; }
+    .hidden { display: none; }
+    .panel { margin-top: 1em; padding: 1em; border: 1px solid #ccc; border-radius: 4px; }
+    button { margin: 0.5em 0.5em 0.5em 0; }
+  </style>
+</head>
+<body>
+  <h1>Dynamic Controls</h1>
+  <p>Click the buttons below to reveal new form controls.</p>
+
+  <button id="showAddress" onclick="toggleSection('addressSection')">Show Address Fields</button>
+  <button id="showPreferences" onclick="toggleSection('prefSection')">Show Preferences</button>
+  <button id="addItem" onclick="addDynamicItem()">Add Item</button>
+
+  <!-- Address section — initially hidden -->
+  <div id="addressSection" class="panel hidden">
+    <h2>Address</h2>
+    <label for="street">Street</label>
+    <input type="text" id="street" name="street" placeholder="123 Main St">
+
+    <label for="city">City</label>
+    <input type="text" id="city" name="city" placeholder="Springfield">
+
+    <label for="state">State</label>
+    <select id="state" name="state">
+      <option value="">Select state</option>
+      <option value="CA">California</option>
+      <option value="NY">New York</option>
+      <option value="TX">Texas</option>
+    </select>
+  </div>
+
+  <!-- Preferences section — initially hidden -->
+  <div id="prefSection" class="panel hidden">
+    <h2>Preferences</h2>
+    <label><input type="checkbox" name="pref_dark" value="dark"> Dark mode</label>
+    <label><input type="checkbox" name="pref_compact" value="compact"> Compact view</label>
+    <label>
+      <span>Update frequency</span>
+      <select name="frequency">
+        <option value="daily">Daily</option>
+        <option value="weekly">Weekly</option>
+        <option value="monthly">Monthly</option>
+      </select>
+    </label>
+  </div>
+
+  <!-- Dynamic items list -->
+  <div id="itemList" class="panel">
+    <h2>Items</h2>
+    <ul id="items"></ul>
+  </div>
+
+  <div id="status" style="margin-top:1em; color: #666;"></div>
+
+  <script>
+    let itemCount = 0;
+
+    function toggleSection(id) {
+      const el = document.getElementById(id);
+      el.classList.toggle('hidden');
+      updateStatus(id + (el.classList.contains('hidden') ? ' hidden' : ' visible'));
+    }
+
+    function addDynamicItem() {
+      itemCount++;
+      const li = document.createElement('li');
+      li.innerHTML = `
+        <span>Item ${itemCount}</span>
+        <input type="text" name="item_${itemCount}" placeholder="Describe item ${itemCount}">
+        <button onclick="this.parentElement.remove(); updateStatus('item removed')">Remove</button>
+      `;
+      document.getElementById('items').appendChild(li);
+      updateStatus('Added item ' + itemCount);
+    }
+
+    function updateStatus(msg) {
+      document.getElementById('status').textContent = 'Status: ' + msg;
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<!--
+  Test Fixture D — Navigation flow.
+  Simulates a multi-step SPA flow with hash-based navigation.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Fixture D — Navigation Flow</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 600px; margin: 2em auto; }
+    .page { display: none; }
+    .page.active { display: block; }
+    nav { margin-bottom: 1em; }
+    nav a { margin-right: 1em; cursor: pointer; color: #1a73e8; text-decoration: underline; }
+    .step-indicator { color: #666; margin-bottom: 1em; }
+  </style>
+</head>
+<body>
+  <h1>Multi-Step Flow</h1>
+
+  <nav>
+    <a onclick="navigate('step1')">Step 1</a>
+    <a onclick="navigate('step2')">Step 2</a>
+    <a onclick="navigate('step3')">Step 3</a>
+    <a onclick="navigate('complete')">Summary</a>
+  </nav>
+
+  <div class="step-indicator" id="stepIndicator">Step 1 of 3</div>
+
+  <!-- Step 1: Personal info -->
+  <div id="step1" class="page active">
+    <h2>Personal Information</h2>
+    <label for="fullName">Full Name</label>
+    <input type="text" id="fullName" name="full_name">
+
+    <label for="age">Age</label>
+    <input type="number" id="age" name="age" min="1" max="150">
+
+    <button id="toStep2" onclick="navigate('step2')">Next →</button>
+  </div>
+
+  <!-- Step 2: Account setup -->
+  <div id="step2" class="page">
+    <h2>Account Setup</h2>
+    <label for="username">Username</label>
+    <input type="text" id="username" name="username">
+
+    <label for="password">Password</label>
+    <input type="password" id="password" name="password">
+
+    <label for="plan">Plan</label>
+    <select id="plan" name="plan">
+      <option value="free">Free</option>
+      <option value="basic">Basic</option>
+      <option value="pro">Professional</option>
+    </select>
+
+    <button onclick="navigate('step1')">← Back</button>
+    <button id="toStep3" onclick="navigate('step3')">Next →</button>
+  </div>
+
+  <!-- Step 3: Confirmation -->
+  <div id="step3" class="page">
+    <h2>Confirm Details</h2>
+    <label><input type="checkbox" id="agreeTerms" name="agree"> I agree to the terms</label>
+
+    <button onclick="navigate('step2')">← Back</button>
+    <button id="finishBtn" onclick="navigate('complete')">Finish</button>
+  </div>
+
+  <!-- Completion page -->
+  <div id="complete" class="page">
+    <h2>Registration Complete!</h2>
+    <p id="summary"></p>
+    <button onclick="navigate('step1')">Start Over</button>
+  </div>
+
+  <script>
+    const steps = { step1: 1, step2: 2, step3: 3, complete: 4 };
+
+    function navigate(pageId) {
+      // Hide all pages.
+      document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+
+      // Show target page.
+      const target = document.getElementById(pageId);
+      if (target) target.classList.add('active');
+
+      // Update step indicator.
+      const stepNum = steps[pageId] || 1;
+      const indicator = document.getElementById('stepIndicator');
+      if (pageId === 'complete') {
+        indicator.textContent = 'Complete!';
+        // Build summary from filled fields.
+        const name = document.getElementById('fullName').value || '(empty)';
+        const user = document.getElementById('username').value || '(empty)';
+        document.getElementById('summary').textContent =
+          `Name: ${name}, Username: ${user}`;
+      } else {
+        indicator.textContent = `Step ${stepNum} of 3`;
+      }
+
+      // Update URL hash for navigation tracking.
+      history.pushState(null, '', '#' + pageId);
+    }
+
+    // Handle browser back/forward.
+    window.addEventListener('popstate', () => {
+      const hash = location.hash.slice(1) || 'step1';
+      navigate(hash);
+    });
+  </script>
+</body>
+</html>

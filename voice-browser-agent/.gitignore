@@ -1,0 +1,36 @@
+# .gitignore for Voice Browser Agent
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+*.egg-info/
+dist/
+.pytest_cache/
+
+# Node / frontend
+node_modules/
+frontend/node_modules/
+.pnpm-store/
+
+# Build output (committed separately for extension load)
+# extension/sidepanel/ is committed so Chrome can load the extension unpacked.
+# Remove this line if you prefer to .gitignore build artifacts.
+
+# Environment
+.env
+.env.local
+*.env
+
+# IDE
+.vscode/
+.idea/
+*.swp
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log

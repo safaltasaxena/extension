@@ -1,0 +1,21 @@
+/** Offline UI acceptance tests for AgentPanel; fetch is mocked. */
+import React from 'react';
+import {render, screen, fireEvent, waitFor, cleanup} from '@testing-library/react';
+import {beforeEach, afterEach, describe, it, expect, vi} from 'vitest';
+import {AgentPanel} from './AgentPanel';
+const ev = (type, status='running', extra={}) => ({type,status,task_id:'task-a',version:1,message:type,...extra});
+function start(){const view=render(<AgentPanel lastEvent={ev('TASK_CREATED','created')}/>); const emit=e=>view.rerender(<AgentPanel lastEvent={e}/>); emit(ev('TASK_RUNNING')); return emit;}
+beforeEach(()=>{Element.prototype.scrollIntoView=vi.fn();vi.stubGlobal('fetch',vi.fn().mockResolvedValue({ok:true,json:async()=>({})}));});
+afterEach(()=>{cleanup();vi.unstubAllGlobals();});
+describe('AgentPanel acceptance',()=>{
+ it('shows initial placeholder',()=>{render(<AgentPanel/>);expect(screen.getByText('Submit a command to start the agent.')).toBeTruthy();});
+ it('renders progress and terminal state',()=>{const emit=start();emit(ev('TASK_PROGRESS','running',{message:'Filled name'}));expect(screen.getByText('Filled name')).toBeTruthy();emit(ev('TASK_COMPLETED','completed'));expect(screen.queryByRole('button',{name:/Stop/})).toBeNull();});
+ it('sends pause and resume requests',async()=>{const emit=start();fireEvent.click(screen.getByRole('button',{name:/Pause/}));await waitFor(()=>expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/task-a/pause'),expect.objectContaining({method:'POST'})));emit(ev('TASK_PAUSED','paused'));await waitFor(()=>expect(screen.getByRole('button',{name:/Resume/}).disabled).toBe(false));fireEvent.click(screen.getByRole('button',{name:/Resume/}));await waitFor(()=>expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/task-a/resume'),expect.anything()));});
+ it('sends stop request',async()=>{start();fireEvent.click(screen.getByRole('button',{name:/Stop/}));await waitFor(()=>expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/task-a/cancel'),expect.anything()));});
+ it('answers a question',async()=>{const emit=start();emit(ev('TASK_QUESTION','waiting_for_input',{payload:{question:'Your name?'}}));fireEvent.change(screen.getByPlaceholderText('Your answer…'),{target:{value:'Jane'}});fireEvent.click(screen.getByRole('button',{name:'Send'}));await waitFor(()=>expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/task-a/message'),expect.objectContaining({body:JSON.stringify({text:'Jane'})})));});
+ it('sends correction',async()=>{start();fireEvent.change(screen.getByPlaceholderText(/Correct or add info/),{target:{value:'Use Jane'}});fireEvent.click(screen.getByRole('button',{name:/Send/}));await waitFor(()=>expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/task-a/message'),expect.objectContaining({body:JSON.stringify({text:'Use Jane'})})));});
+ for(const approved of [true,false]) it(`sends version-bound approval ${approved}`,async()=>{const emit=start();emit(ev('TASK_APPROVAL_REQUIRED','waiting_for_approval',{version:3,payload:{approval:{action_type:'click',reason:'Submit',target:'https://example.test',payload:{}}}}));fireEvent.click(screen.getByRole('button',{name:approved?/Approve/:/Reject/}));await waitFor(()=>expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/task-a/approval'),expect.objectContaining({body:JSON.stringify({approved,task_version:3})})));});
+ it('ignores unrelated task progress',()=>{const emit=start();emit(ev('TASK_PROGRESS','running',{task_id:'other',message:'Other task'}));expect(screen.queryByText('Other task')).toBeNull();});
+ it('clears stale approval after version changes',()=>{const emit=start();emit(ev('TASK_APPROVAL_REQUIRED','waiting_for_approval',{payload:{approval:{action_type:'click',reason:'Submit'}}}));emit(ev('TASK_PROGRESS','running',{version:2,message:'Corrected'}));expect(screen.queryByRole('button',{name:/Approve/})).toBeNull();});
+ it('restores authoritative task state and missed events on reconnect',async()=>{fetch.mockResolvedValueOnce({ok:true,json:async()=>({task:{task_id:'task-r',version:2,status:'running'},events:[ev('TASK_PROGRESS','running',{task_id:'task-r',seq:4,version:2,message:'Restored step'})]})});render(<AgentPanel connected={true} activeTab={{id:7,url:'https://example.test'}}/>);await waitFor(()=>expect(screen.getByText('Restored step')).toBeTruthy());});
+});

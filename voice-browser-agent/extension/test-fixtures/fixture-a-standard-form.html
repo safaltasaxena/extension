@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<!--
+  Test Fixture A — Standard form with common controls.
+  Used to verify generic DOM observation and action execution.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Fixture A — Standard Form</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 600px; margin: 2em auto; }
+    label { display: block; margin-top: 1em; font-weight: 600; }
+    input, select, textarea { display: block; margin-top: 0.3em; width: 100%; box-sizing: border-box; }
+    fieldset { margin-top: 1.5em; }
+    .result { margin-top: 1.5em; padding: 1em; background: #f0f8ff; border: 1px solid #ccc; display: none; }
+  </style>
+</head>
+<body>
+  <h1>Standard Form</h1>
+  <p>This fixture contains labelled text fields, a textarea, a dropdown, checkboxes and radio buttons.</p>
+
+  <form id="standardForm" onsubmit="return handleSubmit(event)">
+    <label for="firstName">First Name</label>
+    <input type="text" id="firstName" name="firstName" placeholder="Enter first name">
+
+    <label for="lastName">Last Name</label>
+    <input type="text" id="lastName" name="lastName" placeholder="Enter last name">
+
+    <label for="email">Email Address</label>
+    <input type="email" id="email" name="email" placeholder="user@example.com">
+
+    <label for="bio">Biography</label>
+    <textarea id="bio" name="bio" rows="3" placeholder="Tell us about yourself"></textarea>
+
+    <label for="country">Country</label>
+    <select id="country" name="country">
+      <option value="">-- Select --</option>
+      <option value="us">United States</option>
+      <option value="uk">United Kingdom</option>
+      <option value="in">India</option>
+      <option value="de">Germany</option>
+    </select>
+
+    <fieldset>
+      <legend>Notifications</legend>
+      <label><input type="checkbox" name="notify_email" value="email"> Email notifications</label>
+      <label><input type="checkbox" name="notify_sms" value="sms"> SMS notifications</label>
+    </fieldset>
+
+    <fieldset>
+      <legend>Preferred Contact</legend>
+      <label><input type="radio" name="contact" value="phone"> Phone</label>
+      <label><input type="radio" name="contact" value="email"> Email</label>
+      <label><input type="radio" name="contact" value="mail"> Post</label>
+    </fieldset>
+
+    <button type="submit" style="margin-top:1.5em">Submit</button>
+  </form>
+
+  <div id="result" class="result"></div>
+
+  <script>
+    function handleSubmit(e) {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const data = Object.fromEntries(fd.entries());
+      const el = document.getElementById('result');
+      el.textContent = 'Submitted: ' + JSON.stringify(data, null, 2);
+      el.style.display = 'block';
+      return false;
+    }
+  </script>
+</body>
+</html>

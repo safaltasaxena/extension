@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<!--
+  Test Fixture E — Edge cases.
+  Contains disabled controls, hidden elements, password fields, readonly
+  inputs, and elements that can be used to test stale observation rejection.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Fixture E — Edge Cases</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 600px; margin: 2em auto; }
+    .section { margin: 1.5em 0; padding: 1em; border: 1px solid #ddd; border-radius: 4px; }
+    .hidden-section { display: none; }
+    label { display: block; margin-top: 0.8em; font-weight: 600; }
+    input, select, textarea { display: block; margin-top: 0.3em; width: 100%; box-sizing: border-box; }
+  </style>
+</head>
+<body>
+  <h1>Edge Cases</h1>
+
+  <!-- Disabled controls -->
+  <div class="section">
+    <h2>Disabled Controls</h2>
+    <label for="disabledInput">Disabled Input</label>
+    <input type="text" id="disabledInput" value="Cannot edit this" disabled>
+
+    <label for="disabledSelect">Disabled Dropdown</label>
+    <select id="disabledSelect" disabled>
+      <option value="locked">Locked Option</option>
+      <option value="other">Other</option>
+    </select>
+
+    <button id="disabledBtn" disabled>Disabled Button</button>
+
+    <label><input type="checkbox" id="disabledCheck" checked disabled> Disabled checked</label>
+  </div>
+
+  <!-- Readonly controls -->
+  <div class="section">
+    <h2>Readonly Controls</h2>
+    <label for="readonlyInput">Readonly Input</label>
+    <input type="text" id="readonlyInput" value="Read only value" readonly>
+
+    <label for="readonlyTextarea">Readonly Textarea</label>
+    <textarea id="readonlyTextarea" readonly>This text is readonly and should not be modifiable.</textarea>
+  </div>
+
+  <!-- Password field (value must be masked in observations) -->
+  <div class="section">
+    <h2>Sensitive Fields</h2>
+    <label for="secretPassword">Password</label>
+    <input type="password" id="secretPassword" value="s3cr3tP@ss!">
+
+    <label for="apiKey">API Key</label>
+    <input type="password" id="apiKey" placeholder="Enter API key">
+  </div>
+
+  <!-- Hidden elements (should not appear in observations) -->
+  <div class="section">
+    <h2>Visibility Tests</h2>
+    <div id="visibleDiv">This text is visible.</div>
+    <div id="hiddenDiv" style="display:none">This text is hidden via display:none.</div>
+    <div id="invisibleDiv" style="visibility:hidden">This text is invisible via visibility:hidden.</div>
+    <input type="hidden" id="hiddenInput" name="hidden_field" value="hidden_value">
+
+    <label for="ariaHidden" aria-hidden="true">ARIA Hidden Label</label>
+    <input type="text" id="ariaHidden" aria-hidden="true" value="aria hidden">
+  </div>
+
+  <!-- Stale element scenario: button removes an element from the DOM -->
+  <div class="section">
+    <h2>Stale Element Test</h2>
+    <p>Click the button to remove the target element, creating a stale reference.</p>
+    <div id="staleTarget" style="padding:0.5em; background:#fff3e0; border:1px solid #ff9800;">
+      <span>I will be removed</span>
+      <input type="text" id="staleInput" value="stale test" placeholder="Stale input">
+    </div>
+    <button id="removeElement" onclick="removeStaleTarget()">Remove Element Above</button>
+    <div id="staleStatus" style="margin-top:0.5em; color:#666;"></div>
+  </div>
+
+  <!-- Contenteditable -->
+  <div class="section">
+    <h2>Contenteditable</h2>
+    <div id="editableDiv" contenteditable="true" style="border:1px solid #ccc; padding:0.5em; min-height:3em;">
+      Edit this content directly.
+    </div>
+  </div>
+
+  <!-- ARIA attributes -->
+  <div class="section">
+    <h2>ARIA Attributes</h2>
+    <button id="ariaBtn" aria-label="Close dialog" aria-describedby="ariaDesc">×</button>
+    <span id="ariaDesc" style="display:none">Closes the current dialog window</span>
+
+    <div role="alert" id="alertDiv">This is an alert message.</div>
+
+    <input type="text" id="ariaRequired" aria-required="true" aria-invalid="false" placeholder="Required field">
+  </div>
+
+  <script>
+    function removeStaleTarget() {
+      const target = document.getElementById('staleTarget');
+      if (target) {
+        target.remove();
+        document.getElementById('staleStatus').textContent = 'Element removed — any previous ref is now stale.';
+      } else {
+        document.getElementById('staleStatus').textContent = 'Already removed.';
+      }
+    }
+  </script>
+</body>
+</html>
