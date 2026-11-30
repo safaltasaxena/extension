@@ -25,8 +25,6 @@ jobs:
       - name: Run offline pytest suite
         env:
           MOCK_LLM: "1"
-          AUTH_MODE: "offline_test"
-          AUTH_TEST_SECRET: "ci-offline-test-secret"
         run: pytest tests/ -q
       - name: Audit Python dependencies
         run: |
@@ -104,8 +102,6 @@ jobs:
         working-directory: voice-browser-agent
         env:
           MOCK_LLM: "1"
-          AUTH_MODE: "offline_test"
-          AUTH_TEST_SECRET: "ci-offline-test-secret"
         run: |
           (cd backend && python -m pytest tests/test_checkpoints_regression.py -v)
           python test_phase2.py
