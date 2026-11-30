@@ -9,6 +9,7 @@ Scans packaged files for accidental credential patterns.
 from __future__ import annotations
 
 import re
+import shutil
 import zipfile
 from pathlib import Path
 
@@ -16,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 EXT_DIR = ROOT / "extension"
 DIST_DIR = ROOT / "dist"
 ZIP_PATH = DIST_DIR / "voice-browser-agent-extension.zip"
+LANDING_ZIP_PATH = ROOT / "landing" / "downloads" / "voice-browser-agent-extension.zip"
 
 INCLUDE_TOP = ("manifest.json", "background", "content", "shared", "sidepanel", "icons")
 SECRET_PATTERNS = [
@@ -46,7 +48,9 @@ def package_extension() -> Path:
                         _scan_and_write(zf, p, p.relative_to(EXT_DIR))
                         files_added += 1
 
-    print(f"Packaged {files_added} files -> {ZIP_PATH}")
+    LANDING_ZIP_PATH.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(ZIP_PATH, LANDING_ZIP_PATH)
+    print(f"Packaged {files_added} files -> {ZIP_PATH} (and {LANDING_ZIP_PATH})")
     return ZIP_PATH
 
 

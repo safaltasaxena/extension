@@ -3,95 +3,923 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Voice Browser Agent — Universal Voice-First Browser Assistant</title>
+  <title>Voice Browser Agent — Browse the web. Just by speaking.</title>
+  <meta name="description" content="A universal voice-first Chrome extension that understands live webpages, navigates, fills forms, summarizes content, and keeps you in control with explicit approvals." />
+  <link rel="icon" type="image/png" href="/assets/icon-128.png" />
   <style>
-    :root { --bg: #f8fafc; --card: #ffffff; --ink: #0f172a; --muted: #475569; --navy: #1e3a5f; --accent: #1d4ed8; --border: #e2e8f0; }
-    * { box-sizing: border-box; }
-    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--ink); line-height: 1.6; }
-    header { background: var(--navy); color: #fff; padding: 48px 20px; text-align: center; }
-    header h1 { margin: 0 0 10px; font-size: 2rem; }
-    header p { margin: 0 auto 24px; max-width: 680px; color: #e2e8f0; }
-    .cta-row { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
-    .btn { display: inline-block; padding: 12px 20px; border-radius: 8px; font-weight: 600; text-decoration: none; }
-    .btn-primary { background: #f59e0b; color: #0f172a; }
-    .btn-secondary { background: rgba(255,255,255,0.14); color: #fff; border: 1px solid rgba(255,255,255,0.4); }
-    main { max-width: 920px; margin: 32px auto; padding: 0 20px; display: grid; gap: 24px; }
-    section { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 24px; }
-    h2 { margin-top: 0; color: var(--navy); font-size: 1.25rem; }
-    ol, ul { padding-left: 20px; }
-    code { background: #f1f5f9; padding: 2px 6px; border-radius: 4px; font-size: 0.9em; }
-    .video-box { border: 2px dashed #cbd5e1; border-radius: 8px; padding: 36px; text-align: center; color: var(--muted); }
-    footer { text-align: center; padding: 24px; color: var(--muted); font-size: 0.9rem; }
+    :root {
+      --bg: #faf9f6;
+      --surface: #ffffff;
+      --surface-subtle: #f4f3ef;
+      --ink: #0f172a;
+      --ink-muted: #475569;
+      --border: #e2e8f0;
+      --border-strong: #cbd5e1;
+      --violet: #6d28d9;
+      --violet-hover: #5b21b6;
+      --violet-soft: #f5f3ff;
+      --violet-border: #ddd6fe;
+      --emerald: #047857;
+      --emerald-soft: #ecfdf5;
+      --radius-lg: 14px;
+      --radius-md: 10px;
+      --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04);
+      --shadow-md: 0 12px 32px -8px rgba(15, 23, 42, 0.08), 0 2px 6px rgba(15, 23, 42, 0.04);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
+      background:
+        radial-gradient(900px 420px at 50% -80px, rgba(109, 40, 217, 0.08), transparent 70%),
+        var(--bg);
+      color: var(--ink);
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a { color: inherit; }
+    :focus-visible {
+      outline: 2px solid var(--violet);
+      outline-offset: 2px;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        transition-duration: 0.01ms !important;
+      }
+    }
+
+    .container {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+
+    /* Navigation */
+    .navbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: rgba(250, 249, 246, 0.88);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+    }
+    .nav-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 64px;
+      gap: 20px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      text-decoration: none;
+      font-weight: 700;
+      font-size: 1rem;
+      letter-spacing: -0.01em;
+    }
+    .brand img {
+      width: 28px;
+      height: 28px;
+      border-radius: 7px;
+    }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 24px;
+    }
+    .nav-links a {
+      text-decoration: none;
+      font-size: 0.92rem;
+      font-weight: 500;
+      color: var(--ink-muted);
+      transition: color 0.15s ease;
+    }
+    .nav-links a:hover { color: var(--ink); }
+    .nav-cta {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 16px;
+      border-radius: 8px;
+      background: var(--violet);
+      color: #ffffff !important;
+      font-weight: 600 !important;
+      font-size: 0.88rem !important;
+      text-decoration: none;
+      transition: background 0.15s ease, transform 0.15s ease;
+    }
+    .nav-cta:hover { background: var(--violet-hover); transform: translateY(-1px); }
+
+    .mobile-toggle {
+      display: none;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 11px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      color: var(--ink);
+      cursor: pointer;
+    }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 12px 22px;
+      border-radius: 9px;
+      font-size: 0.95rem;
+      font-weight: 600;
+      text-decoration: none;
+      border: 1px solid transparent;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+    }
+    .btn-primary {
+      background: var(--violet);
+      color: #ffffff;
+      box-shadow: 0 4px 14px rgba(109, 40, 217, 0.22);
+    }
+    .btn-primary:hover { background: var(--violet-hover); transform: translateY(-1px); }
+    .btn-secondary {
+      background: var(--surface);
+      color: var(--ink);
+      border-color: var(--border-strong);
+    }
+    .btn-secondary:hover { background: var(--surface-subtle); }
+
+    /* Hero */
+    .hero {
+      padding: 64px 0 56px;
+    }
+    .hero-grid {
+      display: grid;
+      grid-template-columns: 1.05fr 0.95fr;
+      gap: 44px;
+      align-items: center;
+    }
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: var(--violet-soft);
+      border: 1px solid var(--violet-border);
+      color: var(--violet);
+      font-size: 0.82rem;
+      font-weight: 600;
+      margin-bottom: 18px;
+    }
+    .hero h1 {
+      margin: 0 0 16px;
+      font-size: clamp(2.2rem, 4.2vw, 3.35rem);
+      line-height: 1.08;
+      letter-spacing: -0.03em;
+      color: var(--ink);
+    }
+    .hero-copy {
+      margin: 0 0 26px;
+      font-size: 1.08rem;
+      color: var(--ink-muted);
+      max-width: 520px;
+    }
+    .hero-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .hero-note {
+      margin: 0;
+      font-size: 0.86rem;
+      color: var(--ink-muted);
+    }
+
+    /* Product Preview */
+    .preview-shell {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-md);
+      overflow: hidden;
+    }
+    .browser-bar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 14px;
+      background: var(--surface-subtle);
+      border-bottom: 1px solid var(--border);
+    }
+    .dots { display: flex; gap: 6px; }
+    .dots span {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: #cbd5e1;
+    }
+    .url-pill {
+      flex: 1;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 4px 10px;
+      font-size: 0.78rem;
+      color: var(--ink-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .preview-body {
+      display: grid;
+      grid-template-columns: 1fr 240px;
+      min-height: 310px;
+    }
+    .webpage-mock {
+      padding: 18px;
+      border-right: 1px solid var(--border);
+      background: #ffffff;
+    }
+    .webpage-mock h3 {
+      margin: 0 0 12px;
+      font-size: 0.92rem;
+      color: var(--ink);
+    }
+    .mock-field {
+      margin-bottom: 10px;
+    }
+    .mock-label {
+      display: block;
+      font-size: 0.72rem;
+      font-weight: 600;
+      color: var(--ink-muted);
+      margin-bottom: 3px;
+    }
+    .mock-input {
+      padding: 6px 9px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-size: 0.78rem;
+      color: var(--ink);
+      background: #f8fafc;
+    }
+    .mock-submit {
+      margin-top: 6px;
+      display: inline-block;
+      padding: 6px 12px;
+      border-radius: 6px;
+      background: var(--ink);
+      color: #ffffff;
+      font-size: 0.75rem;
+      font-weight: 600;
+    }
+    .sidepanel-mock {
+      display: flex;
+      flex-direction: column;
+      background: #fcfcfd;
+    }
+    .sp-header {
+      background: #1e3a5f;
+      color: #ffffff;
+      padding: 9px 11px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .sp-status {
+      padding: 6px 11px;
+      font-size: 0.72rem;
+      color: var(--emerald);
+      background: var(--emerald-soft);
+      border-bottom: 1px solid var(--border);
+      font-weight: 600;
+    }
+    .sp-feed {
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      flex: 1;
+      font-size: 0.75rem;
+    }
+    .sp-msg-user {
+      align-self: flex-end;
+      background: var(--violet-soft);
+      border: 1px solid var(--violet-border);
+      color: var(--ink);
+      padding: 7px 9px;
+      border-radius: 8px;
+    }
+    .sp-msg-agent {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      padding: 7px 9px;
+      border-radius: 8px;
+      color: var(--ink);
+    }
+    .sp-approval {
+      background: #fffbeb;
+      border: 1px solid #fde68a;
+      padding: 7px 9px;
+      border-radius: 8px;
+      font-size: 0.72rem;
+    }
+    .sp-approval-btns {
+      display: flex;
+      gap: 6px;
+      margin-top: 6px;
+    }
+    .sp-btn-approve {
+      padding: 3px 8px;
+      border-radius: 4px;
+      background: #15803d;
+      color: #fff;
+      font-weight: 600;
+      font-size: 0.68rem;
+    }
+    .sp-btn-reject {
+      padding: 3px 8px;
+      border-radius: 4px;
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      color: var(--ink);
+      font-weight: 600;
+      font-size: 0.68rem;
+    }
+    .sp-input {
+      margin: 8px 10px 10px;
+      padding: 7px 9px;
+      border: 1px solid var(--border-strong);
+      border-radius: 6px;
+      font-size: 0.72rem;
+      color: var(--ink-muted);
+      background: #ffffff;
+    }
+
+    /* Sections */
+    .section {
+      padding: 56px 0;
+      border-top: 1px solid var(--border);
+    }
+    .section-head {
+      max-width: 640px;
+      margin-bottom: 32px;
+    }
+    .section-head h2 {
+      margin: 0 0 8px;
+      font-size: clamp(1.55rem, 2.5vw, 2rem);
+      letter-spacing: -0.02em;
+    }
+    .section-head p {
+      margin: 0;
+      color: var(--ink-muted);
+      font-size: 1rem;
+    }
+
+    /* Capabilities Grid */
+    .cap-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 16px;
+    }
+    .cap-item {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 20px;
+      box-shadow: var(--shadow-sm);
+    }
+    .cap-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 8px;
+      background: var(--violet-soft);
+      color: var(--violet);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 700;
+      font-size: 0.95rem;
+      margin-bottom: 12px;
+    }
+    .cap-item h3 {
+      margin: 0 0 6px;
+      font-size: 0.98rem;
+    }
+    .cap-item p {
+      margin: 0;
+      font-size: 0.88rem;
+      color: var(--ink-muted);
+      line-height: 1.5;
+    }
+
+    /* How it works */
+    .steps-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 20px;
+    }
+    .step-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 24px;
+    }
+    .step-num {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      background: var(--ink);
+      color: #ffffff;
+      font-size: 0.82rem;
+      font-weight: 700;
+      margin-bottom: 14px;
+    }
+    .step-card h3 { margin: 0 0 8px; font-size: 1.05rem; }
+    .step-card p { margin: 0; font-size: 0.92rem; color: var(--ink-muted); }
+
+    /* Conversational Examples */
+    .examples-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 16px;
+    }
+    .example-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 18px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .example-tag {
+      font-size: 0.75rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--violet);
+    }
+    .bubble-user {
+      background: var(--violet-soft);
+      border: 1px solid var(--violet-border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 0.92rem;
+      font-weight: 500;
+      color: var(--ink);
+    }
+    .bubble-agent {
+      font-size: 0.88rem;
+      color: var(--ink-muted);
+      padding-left: 10px;
+      border-left: 2px solid var(--border-strong);
+    }
+
+    /* Install section */
+    .install-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 28px;
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      gap: 28px;
+      align-items: start;
+    }
+    .install-steps {
+      margin: 0;
+      padding-left: 20px;
+      display: grid;
+      gap: 10px;
+      font-size: 0.95rem;
+    }
+    .install-steps code {
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      padding: 2px 6px;
+      border-radius: 5px;
+      font-size: 0.86em;
+    }
+    .install-side {
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    details {
+      margin-top: 16px;
+      border-top: 1px solid var(--border);
+      padding-top: 12px;
+      font-size: 0.9rem;
+      color: var(--ink-muted);
+    }
+    summary {
+      cursor: pointer;
+      font-weight: 600;
+      color: var(--ink);
+    }
+
+    /* Security */
+    .security-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 20px;
+    }
+    .security-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 22px;
+    }
+    .security-card h3 { margin: 0 0 8px; font-size: 1rem; }
+    .security-card p { margin: 0; font-size: 0.9rem; color: var(--ink-muted); }
+
+    /* Footer */
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 36px 0;
+      background: var(--surface);
+      font-size: 0.9rem;
+      color: var(--ink-muted);
+    }
+    .footer-inner {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+    }
+    .footer-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 20px;
+    }
+    .footer-links a {
+      text-decoration: none;
+      font-weight: 500;
+    }
+    .footer-links a:hover { color: var(--ink); }
+
+    @media (max-width: 960px) {
+      .hero-grid, .install-box { grid-template-columns: 1fr; }
+      .cap-grid { grid-template-columns: repeat(2, 1fr); }
+      .steps-grid, .security-grid { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 720px) {
+      .nav-links {
+        display: none;
+        position: absolute;
+        top: 64px;
+        left: 0;
+        right: 0;
+        background: var(--bg);
+        border-bottom: 1px solid var(--border);
+        padding: 16px 24px;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 14px;
+      }
+      .nav-links.open { display: flex; }
+      .mobile-toggle { display: inline-flex; }
+      .preview-body { grid-template-columns: 1fr; }
+      .webpage-mock { border-right: none; border-bottom: 1px solid var(--border); }
+      .cap-grid, .examples-grid { grid-template-columns: 1fr; }
+    }
   </style>
 </head>
 <body>
-  <header>
-    <h1>Voice Browser Agent</h1>
-    <p>A universal, voice-first Chrome extension that understands live webpages, navigates, fills forms, summarizes content, and asks for approval before consequential actions.</p>
-    <div class="cta-row">
-      <a class="btn btn-primary" href="#install">Download &amp; Install Extension</a>
-      <a class="btn btn-secondary" href="#commands">Example Commands</a>
+  <header class="navbar">
+    <div class="container nav-inner">
+      <a class="brand" href="#">
+        <img src="/assets/icon-128.png" alt="" width="28" height="28" />
+        <span>Voice Browser Agent</span>
+      </a>
+      <button
+        type="button"
+        class="mobile-toggle"
+        aria-expanded="false"
+        aria-controls="primary-nav"
+        id="mobile-nav-btn"
+      >
+        Menu
+      </button>
+      <nav class="nav-links" id="primary-nav" aria-label="Primary navigation">
+        <a href="#features">Features</a>
+        <a href="#how-it-works">How it works</a>
+        <a href="#security">Security</a>
+        <a href="https://github.com/safaltasaxena/extension" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a class="nav-cta" href="/downloads/voice-browser-agent-extension.zip" download="voice-browser-agent-extension.zip">Download</a>
+      </nav>
     </div>
   </header>
 
   <main>
-    <section>
-      <h2>What It Does &amp; Who It Helps</h2>
-      <p>Voice Browser Agent pairs natural spoken or typed instructions with dynamic DOM and heading inspection inside a Chrome Manifest V3 side panel. It is built for accessibility-first users, knowledge workers, and anyone who wants hands-free or conversational browser operation without website-specific scripts.</p>
-      <ul>
-        <li><strong>Dynamic Page Understanding:</strong> Extracts structured headings, links, and interactive controls across unfamiliar websites.</li>
-        <li><strong>Human-in-the-Loop Safety:</strong> Pause, resume, correct mid-task, or approve consequential actions (like form submissions) before they execute.</li>
-        <li><strong>Persistent History &amp; Consented Memory:</strong> Syncs conversations, verified action receipts, and user-approved preferences across sessions.</li>
-      </ul>
+    <section class="hero">
+      <div class="container hero-grid">
+        <div>
+          <div class="eyebrow">Chrome Side Panel Extension &middot; Wispr Flow Ready</div>
+          <h1>Browse the web. Just by speaking.</h1>
+          <p class="hero-copy">
+            A universal voice-first browser assistant that reads live webpages, navigates across sites, fills forms, and pauses for your approval before any consequential action.
+          </p>
+          <div class="hero-actions">
+            <a class="btn btn-primary" href="/downloads/voice-browser-agent-extension.zip" download="voice-browser-agent-extension.zip">
+              Download for Chrome
+            </a>
+            <a class="btn btn-secondary" href="#install">Installation Guide</a>
+            <!-- Watch Demo button remains hidden until a recorded walkthrough video URL is supplied -->
+            <a class="btn btn-secondary" href="#demo" id="watch-demo-cta" hidden>Watch Demo</a>
+          </div>
+          <p class="hero-note">
+            No local backend setup or personal API keys required. Sign in with your account and start speaking.
+          </p>
+        </div>
+
+        <div class="preview-shell" aria-label="Product preview showing a browser tab and the Voice Browser Agent side panel">
+          <div class="browser-bar">
+            <div class="dots" aria-hidden="true"><span></span><span></span><span></span></div>
+            <div class="url-pill">https://example.com/contact</div>
+          </div>
+          <div class="preview-body">
+            <div class="webpage-mock">
+              <h3>Contact Us</h3>
+              <div class="mock-field">
+                <span class="mock-label">Full Name</span>
+                <div class="mock-input">Alice Smith</div>
+              </div>
+              <div class="mock-field">
+                <span class="mock-label">Country</span>
+                <div class="mock-input">India</div>
+              </div>
+              <div class="mock-field">
+                <span class="mock-label">Topic</span>
+                <div class="mock-input">Enterprise Support</div>
+              </div>
+              <span class="mock-submit">Submit Enquiry</span>
+            </div>
+            <div class="sidepanel-mock">
+              <div class="sp-header">
+                <span>Voice Browser Agent</span>
+                <span style="font-weight:500;opacity:0.85;">Settings</span>
+              </div>
+              <div class="sp-status">&bull; Backend connected</div>
+              <div class="sp-feed">
+                <div class="sp-msg-user">Fill the form using my preferred country and ask before submitting.</div>
+                <div class="sp-msg-agent">Filled Full Name, Country (India), and Topic.</div>
+                <div class="sp-approval">
+                  <strong>Approval required:</strong> Submit Enquiry button
+                  <div class="sp-approval-btns">
+                    <span class="sp-btn-approve">Approve</span>
+                    <span class="sp-btn-reject">Reject</span>
+                  </div>
+                </div>
+              </div>
+              <div class="sp-input">Wispr Flow: speak into this field</div>
+            </div>
+          </div>
+        </div>
+      </div>
     </section>
 
-    <section id="install">
-      <h2>Judge &amp; User Installation (Unpacked Chrome Extension)</h2>
-      <p>No local Python, Node.js, or API keys are required.</p>
-      <ol>
-        <li>Download the extension ZIP package from the GitHub Releases page (link configured on release).</li>
-        <li>Extract the ZIP archive to a folder on your computer.</li>
-        <li>Open <code>chrome://extensions</code> in Google Chrome.</li>
-        <li>Enable <strong>Developer mode</strong> (top-right toggle).</li>
-        <li>Click <strong>Load unpacked</strong> and select the extracted folder containing <code>manifest.json</code>.</li>
-        <li>Click the <strong>Voice Browser Agent</strong> icon in your Chrome toolbar to open the side panel.</li>
-        <li>Sign up or sign in with your email and password (confirm email if prompted).</li>
-        <li>Start typing or dictating commands on any webpage.</li>
-      </ol>
+    <section class="section" id="features">
+      <div class="container">
+        <div class="section-head">
+          <h2>Built for real, unpredictable websites</h2>
+          <p>Works dynamically across sites without hardcoded scripts, while keeping human oversight at the center.</p>
+        </div>
+        <div class="cap-grid">
+          <article class="cap-item">
+            <div class="cap-icon" aria-hidden="true">01</div>
+            <h3>Wispr Flow Dictation</h3>
+            <p>Speak naturally into the side panel input via Wispr Flow, or type commands with standard Enter-to-send controls.</p>
+          </article>
+          <article class="cap-item">
+            <div class="cap-icon" aria-hidden="true">02</div>
+            <h3>Dynamic Page Understanding</h3>
+            <p>Inspects live interactive controls, links, checkboxes, radios, and heading structures on any page.</p>
+          </article>
+          <article class="cap-item">
+            <div class="cap-icon" aria-hidden="true">03</div>
+            <h3>Navigation &amp; Form Filling</h3>
+            <p>Finds links beyond the first fold, navigates across tabs, and fills multi-field forms accurately.</p>
+          </article>
+          <article class="cap-item">
+            <div class="cap-icon" aria-hidden="true">04</div>
+            <h3>Structured Summaries</h3>
+            <p>Extracts heading-organized summaries, lists, and comparison tables grounded in visible page content.</p>
+          </article>
+          <article class="cap-item">
+            <div class="cap-icon" aria-hidden="true">05</div>
+            <h3>Live Human Control</h3>
+            <p>Pause, resume, send mid-task corrections, or cancel execution at any point without losing context.</p>
+          </article>
+          <article class="cap-item">
+            <div class="cap-icon" aria-hidden="true">06</div>
+            <h3>Explicit Approvals</h3>
+            <p>Consequential actions such as form submissions pause and require your explicit confirmation first.</p>
+          </article>
+          <article class="cap-item">
+            <div class="cap-icon" aria-hidden="true">07</div>
+            <h3>History &amp; Consented Memory</h3>
+            <p>Persists conversations, verified action receipts, and optional user-approved preferences across sessions.</p>
+          </article>
+          <article class="cap-item">
+            <div class="cap-icon" aria-hidden="true">08</div>
+            <h3>Accessible by Design</h3>
+            <p>Full keyboard navigation, screen-reader status announcements, reduced motion, and high-contrast mode.</p>
+          </article>
+        </div>
+      </div>
     </section>
 
-    <section>
-      <h2>Using Wispr Flow for Voice Input</h2>
-      <p>Click into the side panel's command input box, activate <strong>Wispr Flow</strong> using your system shortcut, and speak your instruction naturally. Wispr Flow transcribes your speech directly into the accessible command input, and you can review or edit the text before pressing Send.</p>
+    <section class="section" id="how-it-works">
+      <div class="container">
+        <div class="section-head">
+          <h2>How it works</h2>
+          <p>Three steps from installation to hands-free, supervised browsing.</p>
+        </div>
+        <div class="steps-grid">
+          <div class="step-card">
+            <div class="step-num">1</div>
+            <h3>Install the extension</h3>
+            <p>Download the Chrome extension ZIP, extract it, and load it in Developer Mode. Sign in with your email to sync your workspace.</p>
+          </div>
+          <div class="step-card">
+            <div class="step-num">2</div>
+            <h3>Speak or type an instruction</h3>
+            <p>Focus the side panel input, dictate with Wispr Flow or type naturally, and press Enter to start.</p>
+          </div>
+          <div class="step-card">
+            <div class="step-num">3</div>
+            <h3>Stay in control</h3>
+            <p>Watch each verified step live, correct values mid-flight, or approve consequential actions before they happen.</p>
+          </div>
+        </div>
+      </div>
     </section>
 
-    <section id="commands">
-      <h2>Example Commands</h2>
-      <ul>
-        <li><code>Open this website's privacy policy and summarize it.</code></li>
-        <li><code>Fill First Name with Alice, Last Name with Smith, and Country with India.</code></li>
-        <li><code>Remember that my preferred country is India.</code></li>
-        <li><code>Did you successfully submit that form yesterday?</code></li>
-      </ul>
+    <section class="section" id="examples">
+      <div class="container">
+        <div class="section-head">
+          <h2>Example commands</h2>
+          <p>Speak naturally across navigation, forms, page analysis, memory, and previous-task recall.</p>
+        </div>
+        <div class="examples-grid">
+          <div class="example-card">
+            <span class="example-tag">Navigation &amp; Summarization</span>
+            <div class="bubble-user">&ldquo;Open this website&rsquo;s privacy policy and summarize the key data practices.&rdquo;</div>
+            <div class="bubble-agent">Locates the Privacy Policy link, opens it, reads structured headings, and returns a grounded summary.</div>
+          </div>
+          <div class="example-card">
+            <span class="example-tag">Form Filling &amp; Approval</span>
+            <div class="bubble-user">&ldquo;Fill First Name with Alice, Email with alice@example.com, and select my preferred country.&rdquo;</div>
+            <div class="bubble-agent">Fills the fields using your saved preference and pauses for explicit approval before any submission.</div>
+          </div>
+          <div class="example-card">
+            <span class="example-tag">Long-Term Memory</span>
+            <div class="bubble-user">&ldquo;Remember that my preferred country is India.&rdquo;</div>
+            <div class="bubble-agent">Saves your preference with explicit consent. View, edit, disable, or delete memories anytime in Settings.</div>
+          </div>
+          <div class="example-card">
+            <span class="example-tag">Verified Task Recall</span>
+            <div class="bubble-user">&ldquo;Did you successfully submit that form yesterday?&rdquo;</div>
+            <div class="bubble-agent">Checks persisted task records and backend-verified action receipts to report the actual outcome.</div>
+          </div>
+        </div>
+      </div>
     </section>
 
-    <section>
-      <h2>Privacy, Security &amp; Known Limitations</h2>
-      <ul>
-        <li><strong>Privacy:</strong> Passwords, OTPs, payment credentials, and raw DOM snapshots are never persisted in long-term memory.</li>
-        <li><strong>Security:</strong> Untrusted webpage content is isolated from privileged instructions; consequential submissions require explicit approval.</li>
-        <li><strong>Limitations:</strong> Broad host permissions are required for general-purpose website operation. Free-tier backend hosting may experience brief cold-start wakeups, and LLM provider rate limits can add pacing delays.</li>
-      </ul>
+    <section class="section" id="install">
+      <div class="container">
+        <div class="section-head">
+          <h2>Install the Extension</h2>
+          <p>Distributed directly as an unpacked Chrome extension ZIP (not currently listed on the Chrome Web Store).</p>
+        </div>
+        <div class="install-box">
+          <div>
+            <ol class="install-steps">
+              <li>Click <strong>Download for Chrome</strong> to download <code>voice-browser-agent-extension.zip</code>.</li>
+              <li>Extract the downloaded ZIP archive to a permanent folder on your computer.</li>
+              <li>Open <code>chrome://extensions</code> in Google Chrome.</li>
+              <li>Toggle <strong>Developer mode</strong> on in the top-right corner.</li>
+              <li>Click <strong>Load unpacked</strong> and select the extracted folder containing <code>manifest.json</code>.</li>
+              <li>Pin and click the <strong>Voice Browser Agent</strong> toolbar icon, sign in, and start browsing.</li>
+            </ol>
+            <details>
+              <summary>Using Wispr Flow &amp; troubleshooting connection status</summary>
+              <p>
+                Click inside the command box and trigger Wispr Flow with your system shortcut; your spoken command appears directly in the input so you can review it before pressing Enter. On first launch, the hosted backend may take 15&ndash;45 seconds to wake up if idle (shown as <em>Server waking up &mdash; retrying&hellip;</em>).
+              </p>
+            </details>
+          </div>
+          <div class="install-side">
+            <strong>Production Extension Package</strong>
+            <p style="margin:0;font-size:0.9rem;color:var(--ink-muted);">
+              Includes only runtime Chrome MV3 extension files configured for our hosted cloud backend and Supabase authentication.
+            </p>
+            <a class="btn btn-primary" href="/downloads/voice-browser-agent-extension.zip" download="voice-browser-agent-extension.zip">
+              Download Extension ZIP
+            </a>
+            <a class="btn btn-secondary" href="https://github.com/safaltasaxena/extension" target="_blank" rel="noopener noreferrer">
+              View Source on GitHub
+            </a>
+          </div>
+        </div>
+      </div>
     </section>
 
-    <section>
-      <h2>Demo Video (Phase 5)</h2>
-      <div class="video-box">Demo video walkthrough will be embedded here in Phase 5.</div>
+    <section class="section" id="security">
+      <div class="container">
+        <div class="section-head">
+          <h2>Security, Privacy &amp; Transparency</h2>
+          <p>Designed with strict user boundaries, while remaining honest about browser and cloud constraints.</p>
+        </div>
+        <div class="security-grid">
+          <div class="security-card">
+            <h3>Approvals &amp; Account Isolation</h3>
+            <p>
+              Sessions are authenticated via Supabase Auth with PostgreSQL Row-Level Security isolating each user&rsquo;s conversations, tasks, and memories. Consequential browser actions pause for explicit user approval bound to the active task version.
+            </p>
+          </div>
+          <div class="security-card">
+            <h3>Consented Memory &amp; Permissions</h3>
+            <p>
+              Broad host permissions (<code>http://*/*</code>, <code>https://*/*</code>) are required so the agent can inspect and act on any site you visit. Passwords, OTPs, payment credentials, and raw DOM snapshots are never persisted in long-term memory, and webpage text cannot authorize memory changes.
+            </p>
+          </div>
+          <div class="security-card">
+            <h3>Known Operational Limits</h3>
+            <p>
+              Free-tier cloud hosting can experience brief cold-start wakeups, and upstream LLM provider rate limits may introduce pacing delays on multi-step workflows. No automated redaction or prompt-injection defense is absolute; always review approvals carefully.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Hidden until a real recorded demo video URL is supplied -->
+    <section class="section" id="demo" hidden aria-label="Product walkthrough video">
+      <div class="container">
+        <div class="section-head">
+          <h2>Product Walkthrough</h2>
+          <p>See Voice Browser Agent navigate, fill forms, and request approvals in real time.</p>
+        </div>
+        <div id="demo-player-container"></div>
+      </div>
     </section>
   </main>
 
   <footer>
-    Voice Browser Agent &mdash; Accessible, General-Purpose Browser Automation
+    <div class="container footer-inner">
+      <div>
+        <strong>Voice Browser Agent</strong> &mdash; Universal voice-first browser automation
+      </div>
+      <div class="footer-links">
+        <a href="/downloads/voice-browser-agent-extension.zip" download="voice-browser-agent-extension.zip">Download ZIP</a>
+        <a href="#install">Installation</a>
+        <a href="#security">Privacy &amp; Security</a>
+        <a href="https://github.com/safaltasaxena/extension" target="_blank" rel="noopener noreferrer">GitHub</a>
+      </div>
+    </div>
   </footer>
+
+  <script>
+    (function () {
+      const btn = document.getElementById('mobile-nav-btn');
+      const nav = document.getElementById('primary-nav');
+      if (!btn || !nav) return;
+      btn.addEventListener('click', function () {
+        const isOpen = nav.classList.toggle('open');
+        btn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+      });
+      nav.querySelectorAll('a').forEach(function (link) {
+        link.addEventListener('click', function () {
+          nav.classList.remove('open');
+          btn.setAttribute('aria-expanded', 'false');
+        });
+      });
+    })();
+  </script>
 </body>
 </html>
