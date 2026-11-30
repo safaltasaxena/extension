@@ -23,14 +23,22 @@ Protocol (server → client / broadcast):
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
+import os
 import re
+import time
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
 
 from app.agent.agent_state_store import AgentStateStore, get_agent_state_store
+from app.agent.memory_manager import (
+    build_relevant_memory_context,
+    check_missing_personal_preference_for_browser_task,
+    handle_explicit_memory_command,
+)
 from app.agent.models import CreateTaskRequest, TaskEvent, TaskStatus
 from app.agent.observation import ActionResult, ActionStatus, ActionType, ObservationResponse
 from app.agent.orchestrator import (
@@ -42,11 +50,58 @@ from app.agent.orchestrator import (
 from app.agent.provider import create_task_provider, get_provider
 from app.agent.session_receipts import SessionReceiptStore
 from app.agent.task_state import AgentTaskState
-from app.services.connection_manager import ConnectionManager, get_connection_manager
+from app.auth.supabase_auth import (
+    _OFFLINE_DEFAULT_USER_ID,
+    AuthUser,
+    is_auth_required,
+    is_production_env,
+    verify_access_token,
+)
+from app.services.connection_manager import (
+    ConnectionManager,
+    UserScopedConnectionManager,
+    get_connection_manager,
+)
+from app.services.rate_limiter import get_user_rate_limiter
+from app.services.supabase_store import get_persistence_store
 from app.services.task_repository import TaskRepository, get_task_repository
 
 logger = logging.getLogger("vba.ws")
 router = APIRouter()
+
+_AUTH_TIMEOUT_SECONDS = 10.0
+_MAX_WS_MESSAGE_BYTES = 262_144  # 256 KB
+_USER_SESSION_STORES: dict[str, SessionReceiptStore] = {}
+
+
+def _get_user_session_store(user_id: str) -> SessionReceiptStore:
+    store = _USER_SESSION_STORES.get(user_id)
+    if store is None:
+        store = SessionReceiptStore()
+        _USER_SESSION_STORES[user_id] = store
+    return store
+
+
+def _is_ws_origin_allowed(ws: WebSocket) -> bool:
+    """Validate WebSocket Origin header against ALLOWED_ORIGINS when configured."""
+    raw_allowed = os.environ.get("ALLOWED_ORIGINS", "").strip()
+    if not raw_allowed and not is_production_env():
+        return True
+    origin = (ws.headers.get("origin") or "").strip()
+    if not origin:
+        return not is_production_env()
+    allowed = [o.strip() for o in raw_allowed.split(",") if o.strip()]
+    if "*" in allowed and not is_production_env():
+        return True
+    for pattern in allowed:
+        if pattern == origin:
+            return True
+        if pattern.endswith("*") and origin.startswith(pattern[:-1]):
+            return True
+    # Allow chrome-extension:// origins in production when explicitly permitted via prefix
+    if origin.startswith("chrome-extension://") and "chrome-extension://*" in allowed:
+        return True
+    return False
 
 
 @router.websocket("/ws")
@@ -59,15 +114,50 @@ async def websocket_endpoint(
     """
     Main WebSocket endpoint for the Voice Browser Agent extension.
 
-    Accepts connections from both the Chrome extension service worker and
-    the diagnostic side panel. All real-time communication goes through here.
+    Requires initial `{ "type": "AUTH", "token": "<jwt>" }` handshake when
+    authentication is enabled. No credentials are ever passed in URLs or logged.
     """
+    if not _is_ws_origin_allowed(ws):
+        await ws.close(code=4403)
+        return
+
     await manager.connect(ws)
-    session_store = SessionReceiptStore()
+    auth_required = is_auth_required()
+    ws_user: AuthUser | None = None
+    if not auth_required:
+        ws_user = AuthUser(
+            user_id=_OFFLINE_DEFAULT_USER_ID,
+            email="offline@local.test",
+            access_token="",
+            exp=int(time.time()) + 86400,
+        )
+        manager.bind_user(ws, ws_user.user_id)
+
+    authenticated = not auth_required
 
     try:
         while True:
-            raw = await ws.receive_text()
+            if not authenticated:
+                try:
+                    raw = await asyncio.wait_for(ws.receive_text(), timeout=_AUTH_TIMEOUT_SECONDS)
+                except asyncio.TimeoutError:
+                    await ws.send_text(json.dumps({
+                        "type": "ERROR",
+                        "code": "AUTH_TIMEOUT",
+                        "message": "Authentication timed out.",
+                    }))
+                    await ws.close(code=4401)
+                    return
+            else:
+                raw = await ws.receive_text()
+
+            if len(raw.encode("utf-8")) > _MAX_WS_MESSAGE_BYTES:
+                await ws.send_text(json.dumps({
+                    "type": "ERROR",
+                    "code": "MESSAGE_TOO_LARGE",
+                    "message": "WebSocket message exceeds size limit.",
+                }))
+                continue
 
             try:
                 msg = json.loads(raw)
@@ -79,19 +169,66 @@ async def websocket_endpoint(
 
             if msg_type == "PING":
                 await ws.send_text(json.dumps({"type": "PONG"}))
+                continue
 
-            elif msg_type == "SUBMIT_COMMAND":
-                await _handle_submit_command(msg, ws, manager, repo, agent_store, session_store)
+            if msg_type in ("AUTH", "AUTH_REFRESH"):
+                token = str(msg.get("token") or "").strip()
+                try:
+                    verified = await verify_access_token(token)
+                except ValueError as exc:
+                    await ws.send_text(json.dumps({
+                        "type": "ERROR",
+                        "code": "AUTH_INVALID",
+                        "message": str(exc),
+                    }))
+                    if not authenticated:
+                        await ws.close(code=4401)
+                        return
+                    continue
+                ws_user = verified
+                authenticated = True
+                manager.bind_user(ws, ws_user.user_id)
+                await ws.send_text(json.dumps({
+                    "type": "AUTH_OK",
+                    "user_id": ws_user.user_id,
+                    "email": ws_user.email,
+                }))
+                continue
+
+            if not authenticated or ws_user is None:
+                await ws.send_text(json.dumps({
+                    "type": "ERROR",
+                    "code": "AUTH_REQUIRED",
+                    "message": "Authentication required before sending commands.",
+                }))
+                await ws.close(code=4401)
+                return
+
+            if auth_required and int(time.time()) >= ws_user.exp:
+                await ws.send_text(json.dumps({
+                    "type": "ERROR",
+                    "code": "AUTH_EXPIRED",
+                    "message": "Session expired. Please refresh authentication or sign in again.",
+                }))
+                continue
+
+            session_store = _get_user_session_store(ws_user.user_id)
+            scoped_manager = UserScopedConnectionManager(manager, ws_user.user_id)
+
+            if msg_type == "SUBMIT_COMMAND":
+                await _handle_submit_command(
+                    msg, ws, scoped_manager, repo, agent_store, session_store, ws_user
+                )
 
             elif msg_type == "OBSERVATION_RESPONSE":
-                await _handle_observation_response(msg, manager, agent_store)
+                await _handle_observation_response(msg, scoped_manager, agent_store, ws_user)
 
             elif msg_type == "ACTION_RESPONSE":
-                await _handle_action_response(msg, manager, agent_store)
+                await _handle_action_response(msg, scoped_manager, agent_store, ws_user)
 
             elif msg_type in ("REQUEST_OBSERVATION", "REQUEST_ACTION"):
-                # Diagnostic relay (Phase 2 diag panel).
-                await manager.broadcast(msg)
+                # Diagnostic relay (Phase 2 diag panel), scoped to same user.
+                await scoped_manager.broadcast(msg)
 
             else:
                 await ws.send_text(json.dumps({
@@ -102,7 +239,7 @@ async def websocket_endpoint(
     except WebSocketDisconnect:
         logger.info("WebSocket client disconnected normally.")
     except Exception as exc:
-        logger.exception("Unexpected WebSocket error: %s", exc)
+        logger.exception("Unexpected WebSocket error: %s", type(exc).__name__)
     finally:
         manager.disconnect(ws)
 
@@ -189,17 +326,15 @@ def score_intent(command: str) -> str:
 async def _handle_submit_command(
     msg: dict,
     ws: WebSocket,
-    manager: ConnectionManager,
+    manager: ConnectionManager | UserScopedConnectionManager,
     repo: TaskRepository,
     agent_store: AgentStateStore,
     session_store: SessionReceiptStore | None = None,
+    ws_user: AuthUser | None = None,
 ) -> None:
     """
-    Handles a SUBMIT_COMMAND message.
-
-    Phase 3: creates an AgentTaskState and starts the Orchestrator loop.
-    The legacy TaskRepository is still populated for backwards compatibility
-    with the existing /tasks REST endpoints.
+    Handles a SUBMIT_COMMAND message with rate limiting, memory commands,
+    conversation/task persistence, and user isolation.
     """
     command = (msg.get("command") or "").strip()
     if not command:
@@ -209,11 +344,27 @@ async def _handle_submit_command(
         }))
         return
 
-    # If the active task is waiting for clarification or approval, route this
-    # voice/text message to the existing task instead of cancelling it!
+    user = ws_user or AuthUser(
+        user_id=_OFFLINE_DEFAULT_USER_ID,
+        email="offline@local.test",
+        access_token="",
+        exp=int(time.time()) + 86400,
+    )
+
+    limiter = get_user_rate_limiter()
+    allowed, retry_after = limiter.check_rate_limit(user.user_id)
+    if not allowed:
+        await ws.send_text(json.dumps({
+            "type": "ERROR",
+            "code": "RATE_LIMITED",
+            "message": f"Too many requests. Please wait {retry_after}s and try again.",
+        }))
+        return
+
+    # If the active task (owned by this user) is waiting for clarification or approval, route to it.
     tab_id = msg.get("tabId")
     active_orch = get_active_orchestrator(tab_id=tab_id)
-    if active_orch is not None:
+    if active_orch is not None and active_orch.state.user_id in (None, user.user_id):
         if active_orch.state.status == "waiting_for_input":
             active_orch.add_user_message(command)
             logger.info("[%s] Routed reply to waiting_for_input task.", active_orch.state.task_id)
@@ -236,21 +387,101 @@ async def _handle_submit_command(
     if stopped:
         logger.info("Superseded %d prior active orchestrator(s) on new SUBMIT_COMMAND.", stopped)
 
+    persistence = get_persistence_store()
+    conversation_id = msg.get("conversation_id")
+    if conversation_id:
+        existing_conv = await persistence.get_conversation(user, str(conversation_id))
+        if not existing_conv:
+            conversation_id = None
+    if not conversation_id:
+        conv = await persistence.create_conversation(user, title=command[:60])
+        conversation_id = conv["id"]
+
+    await persistence.append_message(
+        user,
+        conversation_id,
+        role="user",
+        content=command,
+        message_type="text",
+    )
+
+    # Zero-LLM-call explicit memory & cross-session recall handler.
+    mem_result = await handle_explicit_memory_command(command, user, persistence)
+    if mem_result is None:
+        mem_result = await check_missing_personal_preference_for_browser_task(command, user, persistence)
+    if mem_result is not None and mem_result.handled:
+        task = repo.create(CreateTaskRequest(
+            command=command, tab_id=tab_id, tab_url=msg.get("url"), tab_title=msg.get("title"),
+        ))
+        state = AgentTaskState(
+            task_id=task.task_id,
+            user_id=user.user_id,
+            conversation_id=conversation_id,
+            goal=command,
+            tab_id=tab_id,
+            tab_url=msg.get("url"),
+            tab_title=msg.get("title"),
+        )
+        state.status = "completed"
+        state.add_conversation("user", command)
+        state.add_conversation("agent", mem_result.answer)
+        agent_store.create(state)
+        await persistence.upsert_task(
+            user,
+            task_id=task.task_id,
+            conversation_id=conversation_id,
+            goal=command,
+            status="completed",
+            verified_outcome="success",
+            answer=mem_result.answer,
+            answer_type=mem_result.answer_type,
+            final_url=msg.get("url"),
+            completed=True,
+        )
+        await persistence.append_message(
+            user,
+            conversation_id,
+            role="assistant",
+            content=mem_result.answer,
+            message_type="answer",
+            answer_type=mem_result.answer_type,
+            task_id=task.task_id,
+        )
+        await manager.broadcast(state.record_event({
+            "type": "TASK_CREATED", "task_id": task.task_id, "version": 1,
+            "status": "running", "message": command[:120],
+            "payload": {"conversation_id": conversation_id},
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        }))
+        await manager.broadcast(state.record_event({
+            "type": "TASK_COMPLETED", "task_id": task.task_id, "version": 1,
+            "status": "completed", "message": mem_result.answer,
+            "payload": {
+                "outcome": "success",
+                "answer": mem_result.answer,
+                "answer_type": mem_result.answer_type,
+                "conversation_id": conversation_id,
+            },
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        }))
+        return
+
     # Fast conversational path: greetings / capability questions need ZERO browser observation.
     if _is_conversational_only(command):
         task = repo.create(CreateTaskRequest(
             command=command, tab_id=tab_id, tab_url=msg.get("url"), tab_title=msg.get("title"),
         ))
         state = AgentTaskState(
-            task_id=task.task_id, goal=command, tab_id=tab_id,
-            tab_url=msg.get("url"), tab_title=msg.get("title"),
+            task_id=task.task_id, user_id=user.user_id, conversation_id=conversation_id,
+            goal=command, tab_id=tab_id, tab_url=msg.get("url"), tab_title=msg.get("title"),
         )
         state.add_conversation("user", command)
         agent_store.create(state)
         await manager.broadcast(state.record_event({
             "type": "TASK_CREATED", "task_id": task.task_id, "version": 1,
             "status": "running", "message": command[:120],
-            "payload": {}, "timestamp": datetime.now(timezone.utc).isoformat(),
+            "payload": {"conversation_id": conversation_id},
+            "timestamp": datetime.now(timezone.utc).isoformat(),
         }))
         provider = get_provider()
         reply, usage = await provider.generate_chat_reply(command)
@@ -259,10 +490,32 @@ async def _handle_submit_command(
         )
         state.status = "completed"
         state.add_conversation("agent", reply)
+        await persistence.upsert_task(
+            user,
+            task_id=task.task_id,
+            conversation_id=conversation_id,
+            goal=command,
+            status="completed",
+            verified_outcome="success",
+            answer=reply,
+            answer_type="direct_answer",
+            final_url=msg.get("url"),
+            completed=True,
+        )
+        await persistence.append_message(
+            user,
+            conversation_id,
+            role="assistant",
+            content=reply,
+            message_type="answer",
+            answer_type="direct_answer",
+            task_id=task.task_id,
+        )
         await manager.broadcast(state.record_event({
             "type": "TASK_COMPLETED", "task_id": task.task_id, "version": 1,
             "status": "completed", "message": reply,
-            "payload": {"conversational": True}, "timestamp": datetime.now(timezone.utc).isoformat(),
+            "payload": {"conversational": True, "conversation_id": conversation_id},
+            "timestamp": datetime.now(timezone.utc).isoformat(),
         }))
         return
 
@@ -280,9 +533,11 @@ async def _handle_submit_command(
         task.task_id, task.command[:60], task.tab_url or "none",
     )
 
-    # Create Phase 3 agent state.
+    # Create Phase 3/4 agent state with user & conversation ownership.
     state = AgentTaskState(
         task_id=task.task_id,
+        user_id=user.user_id,
+        conversation_id=conversation_id,
         goal=command,
         tab_id=msg.get("tabId"),
         tab_url=msg.get("url"),
@@ -290,6 +545,14 @@ async def _handle_submit_command(
     )
     state.add_conversation("user", command)
     agent_store.create(state)
+    await persistence.upsert_task(
+        user,
+        task_id=task.task_id,
+        conversation_id=conversation_id,
+        goal=command,
+        status="running",
+        final_url=task.tab_url,
+    )
 
     # Broadcast TASK_CREATED immediately so the UI responds.
     await manager.broadcast({
@@ -298,11 +561,15 @@ async def _handle_submit_command(
         "version": state.version,
         "status": "created",
         "message": f"Task received. Starting agent…\nGoal: {command[:120]}",
-        "payload": {"tab_url": task.tab_url, "tab_title": task.tab_title},
+        "payload": {
+            "tab_url": task.tab_url,
+            "tab_title": task.tab_title,
+            "conversation_id": conversation_id,
+        },
         "timestamp": datetime.now(timezone.utc).isoformat(),
     })
 
-    # Advisory intent routing hint & verified cross-task receipts.
+    # Advisory intent routing hint, verified cross-task receipts, and bounded semantic memory.
     intent_hint = score_intent(command)
     if session_store is not None:
         receipt_summary = session_store.get_context_summary(goal=command, current_url=task.tab_url)
@@ -310,6 +577,9 @@ async def _handle_submit_command(
             state.working_memory.discovered_facts.append(
                 f"Session receipts (verified outcomes, data only): {receipt_summary}"
             )
+    memory_ctx = await build_relevant_memory_context(command, user, persistence)
+    if memory_ctx:
+        state.working_memory.discovered_facts.append(memory_ctx)
     if intent_hint == "information":
         state.working_memory.pending_steps.append(
             "Advisory: information request — answer directly from grounded page content/headings or call read_page."
@@ -319,9 +589,89 @@ async def _handle_submit_command(
             "Advisory: previous-task question — answer from verified session receipts above."
         )
 
+    async def _persist_assistant_msg(
+        msg_state: AgentTaskState,
+        content: str,
+        message_type: str = "answer",
+        answer_type: str | None = None,
+    ) -> None:
+        if not content:
+            return
+        try:
+            await persistence.append_message(
+                user,
+                conversation_id,
+                role="assistant",
+                content=content,
+                message_type=message_type,
+                answer_type=answer_type,
+                task_id=msg_state.task_id,
+            )
+        except Exception as exc:
+            logger.warning("[%s] Assistant message persistence failed: %s", msg_state.task_id, type(exc).__name__)
+
+    async def _persist_finished_task(
+        finished_state: AgentTaskState,
+        receipt: Any,
+        outcome: str,
+        answer: str | None,
+        answer_type: str | None,
+        failure_reason: str | None,
+    ) -> None:
+        verified_map = {"success": "success", "partial": "partial", "failure": "failed", "failed": "failed", "cancelled": "cancelled"}
+        v_outcome = verified_map.get(outcome, "unknown")
+        try:
+            await persistence.upsert_task(
+                user,
+                task_id=finished_state.task_id,
+                conversation_id=conversation_id,
+                goal=finished_state.goal,
+                status=finished_state.status,
+                verified_outcome=v_outcome,
+                answer=answer,
+                answer_type=answer_type,
+                failure_reason=failure_reason,
+                final_url=getattr(receipt, "final_url", None) or finished_state.tab_url,
+                completed=True,
+            )
+        except Exception as exc:
+            logger.warning("[%s] Task upsert persistence failed: %s", finished_state.task_id, type(exc).__name__)
+
+        if receipt and getattr(receipt, "actions", None):
+            for idx, act in enumerate(receipt.actions):
+                try:
+                    await persistence.save_action_receipt(
+                        user,
+                        task_id=finished_state.task_id,
+                        step_index=idx,
+                        action_type=act.action_type,
+                        target_description=act.target,
+                        execution_status="executed" if act.status == "executed" else "failed",
+                        verification_status="verified" if act.verified else "unverified",
+                        verification_evidence=act.evidence,
+                        is_backend_verified=True,
+                    )
+                except Exception as exc:
+                    logger.warning("[%s] Receipt %d persistence failed: %s", finished_state.task_id, idx, type(exc).__name__)
+
+        if answer:
+            await _persist_assistant_msg(
+                finished_state,
+                answer,
+                message_type="error" if outcome in ("failure", "failed") else "answer",
+                answer_type=answer_type,
+            )
+
     # Start orchestrator with per-task tool-calling provider.
     provider = create_task_provider(goal=command)
-    orch = Orchestrator(state=state, manager=manager, provider=provider, session_store=session_store)
+    orch = Orchestrator(
+        state=state,
+        manager=manager,
+        provider=provider,
+        session_store=session_store,
+        on_task_finished=_persist_finished_task,
+        on_assistant_message=_persist_assistant_msg,
+    )
     orch.start()
     logger.info("[%s] Orchestrator started.", task.task_id)
 
@@ -332,8 +682,9 @@ async def _handle_submit_command(
 
 async def _handle_observation_response(
     msg: dict,
-    manager: ConnectionManager,
+    manager: ConnectionManager | UserScopedConnectionManager,
     agent_store: AgentStateStore,
+    ws_user: AuthUser | None = None,
 ) -> None:
     """
     Route an observation from the extension to the waiting orchestrator.
@@ -343,10 +694,13 @@ async def _handle_observation_response(
     task_id = msg.get("task_id")
     task_version = msg.get("task_version")
 
-    # Validate task version if provided (stale-action defence).
-    if task_id and task_version is not None:
+    # Validate task ownership & version (stale-action and cross-user defence).
+    if task_id:
         state = agent_store.get(task_id)
-        if state and state.version != task_version:
+        if state and ws_user is not None and state.user_id not in (None, ws_user.user_id):
+            logger.warning("[%s] Cross-user OBSERVATION_RESPONSE rejected.", task_id)
+            return
+        if state and task_version is not None and state.version != task_version:
             logger.warning(
                 "[%s] Stale OBSERVATION_RESPONSE (expected v%d, got v%d). Discarding.",
                 task_id, state.version, task_version,
@@ -380,8 +734,9 @@ async def _handle_observation_response(
 
 async def _handle_action_response(
     msg: dict,
-    manager: ConnectionManager,
+    manager: ConnectionManager | UserScopedConnectionManager,
     agent_store: AgentStateStore,
+    ws_user: AuthUser | None = None,
 ) -> None:
     """
     Route an action result from the extension to the waiting orchestrator.
@@ -391,10 +746,13 @@ async def _handle_action_response(
     task_id = msg.get("task_id")
     task_version = msg.get("task_version")
 
-    # Stale-action rejection.
-    if task_id and task_version is not None:
+    # Ownership & stale-action rejection.
+    if task_id:
         state = agent_store.get(task_id)
-        if state and state.version != task_version:
+        if state and ws_user is not None and state.user_id not in (None, ws_user.user_id):
+            logger.warning("[%s] Cross-user ACTION_RESPONSE rejected.", task_id)
+            return
+        if state and task_version is not None and state.version != task_version:
             logger.warning(
                 "[%s] Stale ACTION_RESPONSE (expected v%d, got v%d). Discarding.",
                 task_id, state.version, task_version,

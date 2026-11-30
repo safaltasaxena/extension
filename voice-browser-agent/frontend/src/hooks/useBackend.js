@@ -23,6 +23,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 
 export function useBackend() {
   const [connected, setConnected] = useState(false);
+  const [connectionState, setConnectionState] = useState('connecting');
   const [activeTab, setActiveTab] = useState(null);
   const [lastEvent, setLastEvent] = useState(null);
 
@@ -49,6 +50,7 @@ export function useBackend() {
 
       if (msg.type === 'CONNECTION_STATUS') {
         setConnected(!!msg.connected);
+        setConnectionState(msg.connectionState || (msg.connected ? 'connected' : 'disconnected'));
         return;
       }
 
@@ -74,6 +76,7 @@ export function useBackend() {
       if (chrome.runtime.lastError) return;
       if (response && typeof response.connected === 'boolean') {
         setConnected(response.connected);
+        setConnectionState(response.connected ? 'connected' : 'disconnected');
       }
     });
 
@@ -112,7 +115,7 @@ export function useBackend() {
    *
    * @param {string} text - The goal or command text from the user.
    */
-  const submitCommand = useCallback((text) => {
+  const submitCommand = useCallback((text, conversationId = null) => {
     const tab = activeTab || {};
     chrome.runtime.sendMessage({
       type: 'SUBMIT_COMMAND',
@@ -120,6 +123,7 @@ export function useBackend() {
       tabId: tab.id || null,
       url: tab.url || '',
       title: tab.title || '',
+      conversationId,
     }, (response) => {
       if (chrome.runtime.lastError) {
         console.warn('[VBA] submitCommand failed:', chrome.runtime.lastError);
@@ -127,5 +131,5 @@ export function useBackend() {
     });
   }, [activeTab]);
 
-  return { connected, activeTab, submitCommand, lastEvent };
+  return { connected, connectionState, activeTab, submitCommand, lastEvent };
 }

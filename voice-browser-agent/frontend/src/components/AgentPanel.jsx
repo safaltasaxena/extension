@@ -63,7 +63,7 @@ const STATUS_COLORS = {
   cancelled: '#757575',
 };
 
-export function AgentPanel({ lastEvent, connected = false, activeTab = null }) {
+export function AgentPanel({ lastEvent, connected = false, activeTab = null, accessToken = null }) {
   const [taskId, setTaskId] = useState(null);
   const [taskVersion, setTaskVersion] = useState(1);
   const [status, setStatus] = useState(null);
@@ -167,45 +167,6 @@ export function AgentPanel({ lastEvent, connected = false, activeTab = null }) {
     }
   }, []);
 
-  // ── Restore authoritative state & missed events on reconnect / navigation ──
-  // Adapted from nanobrowser/nanobrowser (Apache-2.0) src/side-panel/client.ts (sinceSeq).
-  useEffect(() => {
-    if (!connected) return;
-    let aborted = false;
-    (async () => {
-      try {
-        const baseUrl = await resolveBackendUrl();
-        const params = new URLSearchParams();
-        if (activeTab?.id != null) params.set('tab_id', String(activeTab.id));
-        if (lastSeqRef.current > 0) params.set('since_seq', String(lastSeqRef.current));
-        const resp = await fetch(`${baseUrl}/tasks/active?${params.toString()}`);
-        if (!resp.ok || aborted) return;
-        const data = await resp.json();
-        if (aborted || !data?.task) return;
-        const t = data.task;
-        if (taskIdRef.current !== t.task_id) {
-          taskIdRef.current = t.task_id;
-          lastSeqRef.current = 0;
-          setTaskId(t.task_id);
-          setTimeline([]);
-        }
-        setTaskVersion(t.version || 1);
-        setStatus(t.status || 'running');
-        if (t.pending_approval) {
-          setPendingApproval({ ...t.pending_approval, taskVersion: t.version });
-        } else {
-          setPendingApproval(null);
-        }
-        if (Array.isArray(data.events)) {
-          for (const ev of data.events) applyEvent(ev);
-        }
-      } catch {
-        // Ignore transient restore errors; WS events remain live.
-      }
-    })();
-    return () => { aborted = true; };
-  }, [connected, activeTab?.id, activeTab?.url, applyEvent]);
-
   // ── Process incoming backend events ───────────────────────────────────────
   useEffect(() => {
     applyEvent(lastEvent);
@@ -223,10 +184,29 @@ export function AgentPanel({ lastEvent, connected = false, activeTab = null }) {
       const baseUrl = await resolveBackendUrl();
       const params = new URLSearchParams();
       if (activeTab?.id != null) params.set('tab_id', String(activeTab.id));
-      const resp = await fetch(`${baseUrl}/tasks/active?${params.toString()}`);
+      const headers = accessToken ? { Authorization: `Bearer ${accessToken}` } : {};
+      const resp = await fetch(`${baseUrl}/tasks/active?${params.toString()}`, { headers });
       if (!resp.ok) return;
       const data = await resp.json();
-      if (!data?.task) return;
+      if (!data?.task) {
+        const cur = statusRef.current;
+        if (cur && cur !== 'completed' && cur !== 'failed' && cur !== 'cancelled') {
+          statusRef.current = 'cancelled';
+          setStatus('cancelled');
+          setPendingApproval(null);
+          setPendingQuestion(null);
+          setTimeline((prev) => [
+            ...prev.slice(-(MAX_TIMELINE - 1)),
+            {
+              id: `interrupted-${Date.now()}`,
+              type: 'TASK_CANCELLED',
+              message: 'Previous task was interrupted (backend restarted). Submit a new command to continue.',
+              ts: new Date().toISOString(),
+            },
+          ]);
+        }
+        return;
+      }
       const t = data.task;
       if (taskIdRef.current !== t.task_id) {
         taskIdRef.current = t.task_id;
@@ -247,13 +227,22 @@ export function AgentPanel({ lastEvent, connected = false, activeTab = null }) {
     } catch {
       // Ignore transient sync errors.
     }
-  }, [activeTab?.id, applyEvent]);
+  }, [activeTab?.id, accessToken, applyEvent]);
+
+  // ── Restore authoritative state & missed events on reconnect / navigation ──
+  // Adapted from nanobrowser/nanobrowser (Apache-2.0) src/side-panel/client.ts (sinceSeq).
+  useEffect(() => {
+    if (!connected) return;
+    syncActiveTask();
+  }, [connected, activeTab?.id, activeTab?.url, syncActiveTask]);
 
   const post = useCallback(async (path, body = null) => {
     setLoading(true);
     try {
       const baseUrl = await resolveBackendUrl();
-      const opts = { method: 'POST', headers: { 'Content-Type': 'application/json' } };
+      const headers = { 'Content-Type': 'application/json' };
+      if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
+      const opts = { method: 'POST', headers };
       if (body) opts.body = JSON.stringify(body);
       const resp = await fetch(`${baseUrl}${path}`, opts);
       if (!resp.ok) {
@@ -267,7 +256,7 @@ export function AgentPanel({ lastEvent, connected = false, activeTab = null }) {
     } finally {
       setLoading(false);
     }
-  }, [syncActiveTask]);
+  }, [accessToken, syncActiveTask]);
 
   const handlePause = useCallback(async () => {
     if (!taskId) return;

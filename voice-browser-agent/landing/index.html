@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Voice Browser Agent — Universal Voice-First Browser Assistant</title>
+  <style>
+    :root { --bg: #f8fafc; --card: #ffffff; --ink: #0f172a; --muted: #475569; --navy: #1e3a5f; --accent: #1d4ed8; --border: #e2e8f0; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--ink); line-height: 1.6; }
+    header { background: var(--navy); color: #fff; padding: 48px 20px; text-align: center; }
+    header h1 { margin: 0 0 10px; font-size: 2rem; }
+    header p { margin: 0 auto 24px; max-width: 680px; color: #e2e8f0; }
+    .cta-row { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+    .btn { display: inline-block; padding: 12px 20px; border-radius: 8px; font-weight: 600; text-decoration: none; }
+    .btn-primary { background: #f59e0b; color: #0f172a; }
+    .btn-secondary { background: rgba(255,255,255,0.14); color: #fff; border: 1px solid rgba(255,255,255,0.4); }
+    main { max-width: 920px; margin: 32px auto; padding: 0 20px; display: grid; gap: 24px; }
+    section { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 24px; }
+    h2 { margin-top: 0; color: var(--navy); font-size: 1.25rem; }
+    ol, ul { padding-left: 20px; }
+    code { background: #f1f5f9; padding: 2px 6px; border-radius: 4px; font-size: 0.9em; }
+    .video-box { border: 2px dashed #cbd5e1; border-radius: 8px; padding: 36px; text-align: center; color: var(--muted); }
+    footer { text-align: center; padding: 24px; color: var(--muted); font-size: 0.9rem; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Voice Browser Agent</h1>
+    <p>A universal, voice-first Chrome extension that understands live webpages, navigates, fills forms, summarizes content, and asks for approval before consequential actions.</p>
+    <div class="cta-row">
+      <a class="btn btn-primary" href="#install">Download &amp; Install Extension</a>
+      <a class="btn btn-secondary" href="#commands">Example Commands</a>
+    </div>
+  </header>
+
+  <main>
+    <section>
+      <h2>What It Does &amp; Who It Helps</h2>
+      <p>Voice Browser Agent pairs natural spoken or typed instructions with dynamic DOM and heading inspection inside a Chrome Manifest V3 side panel. It is built for accessibility-first users, knowledge workers, and anyone who wants hands-free or conversational browser operation without website-specific scripts.</p>
+      <ul>
+        <li><strong>Dynamic Page Understanding:</strong> Extracts structured headings, links, and interactive controls across unfamiliar websites.</li>
+        <li><strong>Human-in-the-Loop Safety:</strong> Pause, resume, correct mid-task, or approve consequential actions (like form submissions) before they execute.</li>
+        <li><strong>Persistent History &amp; Consented Memory:</strong> Syncs conversations, verified action receipts, and user-approved preferences across sessions.</li>
+      </ul>
+    </section>
+
+    <section id="install">
+      <h2>Judge &amp; User Installation (Unpacked Chrome Extension)</h2>
+      <p>No local Python, Node.js, or API keys are required.</p>
+      <ol>
+        <li>Download the extension ZIP package from the GitHub Releases page (link configured on release).</li>
+        <li>Extract the ZIP archive to a folder on your computer.</li>
+        <li>Open <code>chrome://extensions</code> in Google Chrome.</li>
+        <li>Enable <strong>Developer mode</strong> (top-right toggle).</li>
+        <li>Click <strong>Load unpacked</strong> and select the extracted folder containing <code>manifest.json</code>.</li>
+        <li>Click the <strong>Voice Browser Agent</strong> icon in your Chrome toolbar to open the side panel.</li>
+        <li>Sign up or sign in with your email and password (confirm email if prompted).</li>
+        <li>Start typing or dictating commands on any webpage.</li>
+      </ol>
+    </section>
+
+    <section>
+      <h2>Using Wispr Flow for Voice Input</h2>
+      <p>Click into the side panel's command input box, activate <strong>Wispr Flow</strong> using your system shortcut, and speak your instruction naturally. Wispr Flow transcribes your speech directly into the accessible command input, and you can review or edit the text before pressing Send.</p>
+    </section>
+
+    <section id="commands">
+      <h2>Example Commands</h2>
+      <ul>
+        <li><code>Open this website's privacy policy and summarize it.</code></li>
+        <li><code>Fill First Name with Alice, Last Name with Smith, and Country with India.</code></li>
+        <li><code>Remember that my preferred country is India.</code></li>
+        <li><code>Did you successfully submit that form yesterday?</code></li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>Privacy, Security &amp; Known Limitations</h2>
+      <ul>
+        <li><strong>Privacy:</strong> Passwords, OTPs, payment credentials, and raw DOM snapshots are never persisted in long-term memory.</li>
+        <li><strong>Security:</strong> Untrusted webpage content is isolated from privileged instructions; consequential submissions require explicit approval.</li>
+        <li><strong>Limitations:</strong> Broad host permissions are required for general-purpose website operation. Free-tier backend hosting may experience brief cold-start wakeups, and LLM provider rate limits can add pacing delays.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>Demo Video (Phase 5)</h2>
+      <div class="video-box">Demo video walkthrough will be embedded here in Phase 5.</div>
+    </section>
+  </main>
+
+  <footer>
+    Voice Browser Agent &mdash; Accessible, General-Purpose Browser Automation
+  </footer>
+</body>
+</html>

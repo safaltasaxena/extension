@@ -51,4 +51,36 @@ describe('CommandInput', () => {
     expect(screen.getByRole('textbox')).toBeDisabled();
     expect(screen.getByRole('button', { name: /send/i })).toBeDisabled();
   });
+
+  it('submits on Enter and Ctrl+Enter, inserts newline on Shift+Enter, and ignores IME composing', async () => {
+    const onSubmit = vi.fn();
+    render(<CommandInput onSubmit={onSubmit} disabled={false} />);
+    const textarea = screen.getByRole('textbox');
+
+    // Enter submits
+    await userEvent.type(textarea, 'Open contact page');
+    fireEvent.keyDown(textarea, { key: 'Enter', shiftKey: false });
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(onSubmit).toHaveBeenCalledWith('Open contact page');
+    expect(textarea.value).toBe('');
+
+    // Shift+Enter does NOT submit
+    await userEvent.type(textarea, 'Line 1');
+    fireEvent.keyDown(textarea, { key: 'Enter', shiftKey: true });
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+
+    // IME composing does NOT submit
+    fireEvent.keyDown(textarea, { key: 'Enter', isComposing: true });
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+
+    // Ctrl+Enter submits
+    fireEvent.keyDown(textarea, { key: 'Enter', ctrlKey: true });
+    expect(onSubmit).toHaveBeenCalledTimes(2);
+    expect(onSubmit).toHaveBeenLastCalledWith('Line 1');
+
+    // Whitespace-only does not submit on Enter
+    await userEvent.type(textarea, '   ');
+    fireEvent.keyDown(textarea, { key: 'Enter' });
+    expect(onSubmit).toHaveBeenCalledTimes(2);
+  });
 });

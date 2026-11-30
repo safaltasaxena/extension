@@ -13,16 +13,32 @@ import logging
 from fastapi import APIRouter, Depends, HTTPException, status
 
 from app.agent.models import CreateTaskRequest, TaskResponse, TaskStatus
+from app.auth.supabase_auth import AuthUser, get_current_user, is_auth_required
 from app.services.task_repository import TaskRepository, get_task_repository
 
 logger = logging.getLogger("vba.api")
 router = APIRouter()
+_TASK_OWNERS: dict[str, str] = {}
 
 
 @router.get("/health", summary="Backend health check")
 async def health() -> dict[str, str]:
     """Returns a simple status object to confirm the backend is running."""
     return {"status": "ok"}
+
+
+@router.get("/ready", summary="Backend readiness check")
+async def ready() -> dict[str, str | bool]:
+    """Confirms configuration and provider readiness without leaking secrets."""
+    import os
+    provider = os.environ.get("LLM_PROVIDER", "groq").strip().lower()
+    supabase_configured = bool(os.environ.get("SUPABASE_URL", "").strip() and os.environ.get("SUPABASE_PUBLISHABLE_KEY", "").strip())
+    return {
+        "status": "ready",
+        "provider": provider,
+        "auth_required": is_auth_required(),
+        "supabase_configured": supabase_configured,
+    }
 
 
 @router.post(
@@ -34,6 +50,7 @@ async def health() -> dict[str, str]:
 async def create_task(
     request: CreateTaskRequest,
     repo: TaskRepository = Depends(get_task_repository),
+    user: AuthUser = Depends(get_current_user),
 ) -> TaskResponse:
     """
     Creates a task from the user's command and returns it.
@@ -51,6 +68,7 @@ async def create_task(
         )
 
     task = repo.create(request)
+    _TASK_OWNERS[task.task_id] = user.user_id
     logger.info("Task created: %s | command=%r", task.task_id, task.command[:60])
 
     return TaskResponse(
@@ -71,6 +89,7 @@ async def create_task(
 async def get_task(
     task_id: str,
     repo: TaskRepository = Depends(get_task_repository),
+    user: AuthUser = Depends(get_current_user),
 ) -> TaskResponse:
     """
     Returns the current state of the task with the given ID.
@@ -82,6 +101,12 @@ async def get_task(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Task {task_id!r} not found.",
+        )
+    owner = _TASK_OWNERS.get(task_id)
+    if (is_auth_required() or owner is not None) and owner != user.user_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied to this task.",
         )
 
     return TaskResponse(

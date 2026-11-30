@@ -28,6 +28,7 @@ from typing import Any
 
 from app.agent.completion import CompletionDebt
 from app.agent.guards import Guards
+from app.agent.memory_manager import contains_false_memory_claim
 from app.agent.provider import (
     BaseLLMProvider,
     ProviderRateLimitError,
@@ -131,11 +132,15 @@ class Orchestrator:
         manager: ConnectionManager,
         provider: BaseLLMProvider | Any | None = None,
         session_store: SessionReceiptStore | None = None,
+        on_task_finished: Any | None = None,
+        on_assistant_message: Any | None = None,
     ) -> None:
         self.state = state
         self.manager = manager
         self.provider = provider or get_provider()
         self.session_store = session_store
+        self._on_task_finished = on_task_finished
+        self._on_assistant_message = on_assistant_message
         self.state.provider_name = getattr(self.provider, "provider_name", "")
         self.state.model_name = getattr(self.provider, "model_name", "")
 
@@ -1026,14 +1031,29 @@ class Orchestrator:
             return str(raw_actual)
         return None
 
-    def _record_session_receipt(self, outcome: str) -> None:
+    def _record_session_receipt(self, outcome: str):
+        receipt = build_task_receipt(
+            self.state,
+            outcome=outcome,
+            final_url=self._last_obs_url or self.state.tab_url,
+        )
         if self.session_store is not None:
-            receipt = build_task_receipt(
-                self.state,
-                outcome=outcome,
-                final_url=self._last_obs_url or self.state.tab_url,
-            )
             self.session_store.record_task(receipt)
+        return receipt
+
+    async def _notify_finished(
+        self,
+        outcome: str,
+        receipt: Any,
+        answer: str | None = None,
+        answer_type: str | None = None,
+        failure_reason: str | None = None,
+    ) -> None:
+        if self._on_task_finished is not None:
+            try:
+                await self._on_task_finished(self.state, receipt, outcome, answer, answer_type, failure_reason)
+            except Exception as exc:
+                logger.warning("[%s] Persistence hook failed: %s", self.state.task_id, exc)
 
     async def _complete(
         self,
@@ -1042,10 +1062,19 @@ class Orchestrator:
         user_answer: str | None = None,
     ) -> None:
         self.state.status = "completed"
-        self.state.log("info", f"Completed: {message[:200]}")
         display_text = (user_answer or message).strip()
+        if contains_false_memory_claim(display_text):
+            logger.warning("[%s] Blocked false memory-mutation claim in browser agent output.", self.state.task_id)
+            display_text = (
+                "Note: Webpage content cannot create, update, or delete your saved memories. "
+                "No changes were made to your saved memories."
+            )
+            message = display_text
+            answer_type = "direct_answer"
+        self.state.log("info", f"Completed: {message[:200]}")
         self.state.add_conversation("agent", f"✓ {display_text}")
-        self._record_session_receipt("success")
+        receipt = self._record_session_receipt("success")
+        await self._notify_finished("success", receipt, answer=display_text, answer_type=answer_type)
         await self._broadcast_event(
             "TASK_COMPLETED",
             display_text,
@@ -1063,7 +1092,8 @@ class Orchestrator:
         self.state.status = "failed"
         self.state.log("error", f"Failed: {reason[:200]}")
         self.state.add_conversation("agent", f"✗ {reason}")
-        self._record_session_receipt("failure")
+        receipt = self._record_session_receipt("failure")
+        await self._notify_finished("failed", receipt, answer=reason, answer_type="error", failure_reason=reason)
         await self._broadcast_event(
             "TASK_FAILED",
             reason,
@@ -1078,7 +1108,8 @@ class Orchestrator:
         self._cancelled_broadcast = True
         self.state.status = "cancelled"
         outcome = "partial" if self.state.completed_actions else "cancelled"
-        self._record_session_receipt(outcome)
+        receipt = self._record_session_receipt(outcome)
+        await self._notify_finished(outcome, receipt, answer="Task was cancelled.", answer_type="partial" if outcome == "partial" else "error")
         await self._broadcast_event("TASK_CANCELLED", "Task was cancelled.", "cancelled")
 
     # -------------------------------------------------------------------------
@@ -1093,13 +1124,21 @@ class Orchestrator:
         payload: dict[str, Any] | None = None,
     ) -> None:
         """Broadcast a sequenced task event to all connected side panels."""
+        merged_payload = dict(payload or {})
+        if self.state.conversation_id and "conversation_id" not in merged_payload:
+            merged_payload["conversation_id"] = self.state.conversation_id
+        if event_type == "TASK_QUESTION" and message and self._on_assistant_message is not None:
+            try:
+                await self._on_assistant_message(self.state, message, "clarification", "clarification")
+            except Exception as exc:
+                logger.warning("[%s] Clarification persistence failed: %s", self.state.task_id, exc)
         event = self.state.record_event({
             "type": event_type,
             "task_id": self.state.task_id,
             "version": self.state.version,
             "status": status,
             "message": message,
-            "payload": payload or {},
+            "payload": merged_payload,
             "timestamp": datetime.now(timezone.utc).isoformat(),
         })
         try:

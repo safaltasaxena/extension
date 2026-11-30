@@ -156,6 +156,8 @@ class AgentTaskState:
 
     # ── Identity ─────────────────────────────────────────────────────────────
     task_id: str = field(default_factory=lambda: str(uuid.uuid4()))
+    user_id: str | None = None
+    conversation_id: str | None = None
     version: int = 1              # Incremented on each interruption/correction.
     status: str = "created"       # TaskStatus value.
 

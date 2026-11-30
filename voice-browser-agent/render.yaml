@@ -1,0 +1,28 @@
+# Render Blueprint for Voice Browser Agent FastAPI Backend
+# Single-instance configuration (in-memory task state & rate limiter).
+services:
+  - type: web
+    name: voice-browser-agent-backend
+    runtime: python
+    plan: free
+    rootDir: voice-browser-agent/backend
+    buildCommand: pip install --only-binary=:all: -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: ENV
+        value: production
+      - key: LLM_PROVIDER
+        value: groq
+      - key: GROQ_MODEL
+        value: qwen/qwen3.8-27b
+      - key: GROQ_API_KEY
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_PUBLISHABLE_KEY
+        sync: false
+      - key: RECEIPT_HMAC_SECRET
+        generateValue: true
+      - key: ALLOWED_ORIGINS
+        sync: false

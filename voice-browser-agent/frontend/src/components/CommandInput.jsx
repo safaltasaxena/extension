@@ -27,11 +27,14 @@ export function CommandInput({ onSubmit, disabled }) {
     setText('');
   }
 
-  /** Submits on Ctrl+Enter; allows regular Enter for multi-line input. */
+  /** Submits on Enter (without Shift) or Ctrl+Enter; Shift+Enter inserts a newline. */
   function handleKeyDown(e) {
-    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+    if (e.nativeEvent?.isComposing || e.isComposing) return;
+    if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
-      handleSubmit();
+      if (!disabled) {
+        handleSubmit();
+      }
     }
   }
 
@@ -46,7 +49,7 @@ export function CommandInput({ onSubmit, disabled }) {
         placeholder={
           disabled
             ? 'Waiting for backend connection…'
-            : 'Enter a goal (Ctrl+Enter to send)\nWispr Flow: speak into this field'
+            : 'Enter a goal (Enter to send, Shift+Enter for newline)\nWispr Flow: speak into this field'
         }
         disabled={disabled}
         rows={3}

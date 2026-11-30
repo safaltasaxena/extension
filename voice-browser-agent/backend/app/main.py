@@ -10,13 +10,17 @@ import logging
 import os
 
 from dotenv import load_dotenv
-from fastapi import FastAPI
+from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
+from app.agent.orchestrator import cancel_active_orchestrators
 from app.api.actions import router as actions_router
 from app.api.agent_routes import router as agent_router
+from app.api.memory_routes import router as memory_router
 from app.api.tasks import router as tasks_router
 from app.api.ws import router as ws_router
+from app.auth.supabase_auth import clear_token_cache, is_production_env
 
 # ---------------------------------------------------------------------------
 # Logging
@@ -32,27 +36,66 @@ logger = logging.getLogger("vba")
 # App
 # ---------------------------------------------------------------------------
 
-app = FastAPI(
-    title="Voice Browser Agent",
-    version="0.3.0",
-    description="Backend API for the voice-controlled browser agent (Phase 3).",
-)
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=[
+def _build_cors_origins() -> tuple[list[str], str | None]:
+    raw = os.environ.get("ALLOWED_ORIGINS", "").strip()
+    origins = [
         "http://localhost:5173",
         "http://127.0.0.1:5173",
         "http://localhost:3000",
         "http://127.0.0.1:3000",
-    ],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    ]
+    if raw:
+        origins = [o.strip() for o in raw.split(",") if o.strip() and o.strip() != "*"]
+    ext_id = os.environ.get("EXTENSION_ID", "").strip()
+    if ext_id:
+        origins.append(f"chrome-extension://{ext_id}")
+    allow_regex = r"^chrome-extension://[a-p]{32}$" if (not ext_id) else None
+    return origins, allow_regex
+
+
+_cors_origins, _cors_regex = _build_cors_origins()
+
+app = FastAPI(
+    title="Voice Browser Agent",
+    version="0.4.0",
+    description="Production-ready backend API for the Voice Browser Agent (Phase 4).",
 )
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=_cors_origins,
+    allow_origin_regex=_cors_regex,
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type"],
+)
+
+_MAX_BODY_BYTES = 1_048_576  # 1 MB
+
+
+@app.middleware("http")
+async def limit_request_size(request: Request, call_next):
+    cl = request.headers.get("content-length")
+    if cl and cl.isdigit() and int(cl) > _MAX_BODY_BYTES:
+        return JSONResponse(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            content={"detail": "Request payload exceeds 1 MB limit."},
+        )
+    return await call_next(request)
+
+
+@app.exception_handler(Exception)
+async def safe_exception_handler(request: Request, exc: Exception):
+    logger.error("Unhandled error on %s %s: %s", request.method, request.url.path, type(exc).__name__)
+    return JSONResponse(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        content={"detail": "An internal error occurred."},
+    )
+
 
 app.include_router(agent_router)
 app.include_router(tasks_router)
+app.include_router(memory_router)
 app.include_router(ws_router)
 app.include_router(actions_router)
 
@@ -60,6 +103,15 @@ app.include_router(actions_router)
 @app.on_event("startup")
 async def on_startup() -> None:
     load_dotenv()
+    if is_production_env():
+        if os.environ.get("MOCK_LLM", "") == "1":
+            raise RuntimeError("MOCK_LLM=1 is forbidden in production.")
+        if os.environ.get("AUTH_MODE", "").strip().lower() == "disabled":
+            raise RuntimeError("AUTH_MODE=disabled is forbidden in production.")
+        if not os.environ.get("SUPABASE_URL", "").strip() or not os.environ.get("SUPABASE_PUBLISHABLE_KEY", "").strip():
+            raise RuntimeError("SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY are required in production.")
+        if not os.environ.get("ALLOWED_ORIGINS", "").strip():
+            logger.warning("ALLOWED_ORIGINS is empty in production; only chrome-extension:// origins will be matched.")
     provider = os.environ.get("LLM_PROVIDER", "groq").strip().lower()
     if provider == "groq":
         model = os.environ.get("GROQ_MODEL", "openai/gpt-oss-120b")
@@ -89,4 +141,6 @@ async def on_startup() -> None:
 
 @app.on_event("shutdown")
 async def on_shutdown() -> None:
-    logger.info("Voice Browser Agent backend shutting down.")
+    await cancel_active_orchestrators()
+    clear_token_cache()
+    logger.info("Voice Browser Agent backend shutting down cleanly.")

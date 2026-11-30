@@ -290,9 +290,9 @@ def run_offline_suite(skip_build: bool = False) -> int:
                     eid = worker.url.split("/")[2]
                     panel = ctx.new_page()
                     panel.goto(f"chrome-extension://{eid}/sidepanel/index.html")
-                    # Point extension to our isolated test backend port & reconnect.
+                    # Point extension to our isolated test backend port & seed offline test session.
                     panel.evaluate(
-                        "(wsUrl) => chrome.storage.local.set({ backendWsUrl: wsUrl })",
+                        "(wsUrl) => chrome.storage.local.set({ backendWsUrl: wsUrl, vba_supabase_session: { access_token: 'offline-e2e-token', refresh_token: 'offline-refresh', expires_at: Math.floor(Date.now()/1000) + 86400, user: { id: '00000000-0000-4000-8000-000000000001', email: 'offline@local.test' } } })",
                         f"ws://127.0.0.1:{backend_port}/ws",
                     )
                     # Give service worker a moment to reconnect to the isolated backend port.

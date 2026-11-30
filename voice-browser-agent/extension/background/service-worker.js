@@ -38,7 +38,7 @@
 // Constants
 // ---------------------------------------------------------------------------
 
-/** Backend WebSocket URL — read from storage or use default for local dev. */
+/** Backend WebSocket URL — read from storage or use default. */
 const DEFAULT_BACKEND_WS = 'ws://127.0.0.1:8000/ws';
 
 /** Heartbeat interval in ms. Keep below Chrome's 30-second idle limit. */
@@ -224,6 +224,11 @@ async function connectBackend() {
 
   const url = await getBackendWsUrl();
   console.log('[VBA] Connecting to backend:', url);
+  broadcastToSidePanel({
+    type: 'CONNECTION_STATUS',
+    connected: false,
+    connectionState: _failCount >= 1 ? 'waking' : 'connecting',
+  });
 
   try {
     _ws = new WebSocket(url);
@@ -234,13 +239,22 @@ async function connectBackend() {
     return;
   }
 
-  _ws.addEventListener('open', () => {
+  _ws.addEventListener('open', async () => {
     console.log('[VBA] Backend connected.');
     _reconnecting = false;
     _failCount = 0;
     _lastPingSentMs = 0;
     _lastPongReceivedMs = 0;
-    broadcastToSidePanel({ type: 'CONNECTION_STATUS', connected: true });
+    try {
+      const stored = await chrome.storage.local.get('vba_supabase_session');
+      const token = stored?.vba_supabase_session?.access_token;
+      if (token) {
+        sendToBackend({ type: 'AUTH', token });
+      }
+    } catch {
+      // Ignore storage read errors
+    }
+    broadcastToSidePanel({ type: 'CONNECTION_STATUS', connected: true, connectionState: 'connected' });
     startHeartbeat();
   });
 
@@ -267,10 +281,16 @@ async function connectBackend() {
   _ws.addEventListener('close', (event) => {
     console.warn('[VBA] Backend disconnected. Code:', event.code);
     stopHeartbeat();
-    broadcastToSidePanel({ type: 'CONNECTION_STATUS', connected: false });
+    broadcastToSidePanel({
+      type: 'CONNECTION_STATUS',
+      connected: false,
+      connectionState: event.code === 4401 ? 'auth_required' : 'disconnected',
+    });
     _reconnecting = false;
     _failCount++;
-    scheduleReconnect();
+    if (event.code !== 4401 && event.code !== 4403) {
+      scheduleReconnect();
+    }
   });
 
   _ws.addEventListener('error', () => {
@@ -403,6 +423,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         tabId: _activeTabId,
         url: msg.url,
         title: msg.title,
+        conversation_id: msg.conversationId || null,
       });
       sendResponse({ ok: sent });
       return false;
@@ -500,6 +521,24 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         );
       })();
       return true;
+    }
+
+    case 'AUTH_TOKEN_UPDATED': {
+      if (_ws && _ws.readyState === WebSocket.OPEN && msg.token) {
+        sendToBackend({ type: 'AUTH_REFRESH', token: msg.token });
+      } else if (!_ws || _ws.readyState === WebSocket.CLOSED) {
+        connectBackend();
+      }
+      sendResponse({ ok: true });
+      return false;
+    }
+
+    case 'AUTH_SESSION_CLEARED': {
+      if (_ws) {
+        try { _ws.close(1000, 'user-signed-out'); } catch {}
+      }
+      sendResponse({ ok: true });
+      return false;
     }
 
     default:

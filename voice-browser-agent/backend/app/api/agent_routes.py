@@ -18,12 +18,13 @@ from __future__ import annotations
 
 import logging
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 
 from app.agent.agent_state_store import get_agent_state_store
 from app.agent.orchestrator import get_orchestrator
 from app.agent.task_state import InterruptionReason
+from app.auth.supabase_auth import AuthUser, get_current_user, is_auth_required
 
 logger = logging.getLogger("vba.agent_routes")
 router = APIRouter(prefix="/tasks", tags=["agent"])
@@ -51,7 +52,7 @@ class ApprovalRequest(BaseModel):
 # Helpers
 # ---------------------------------------------------------------------------
 
-def _get_task_or_404(task_id: str):
+def _get_task_or_404(task_id: str, user: AuthUser | None = None):
     store = get_agent_state_store()
     state = store.get(task_id)
     if state is None:
@@ -59,6 +60,12 @@ def _get_task_or_404(task_id: str):
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Task {task_id!r} not found.",
         )
+    if user is not None and (is_auth_required() or state.user_id is not None):
+        if state.user_id != user.user_id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Access denied to this task.",
+            )
     return state
 
 
@@ -67,20 +74,29 @@ def _get_task_or_404(task_id: str):
 # ---------------------------------------------------------------------------
 
 @router.get("", summary="List all tasks")
-async def list_tasks() -> list[dict]:
-    """Return summary of all tasks in the agent state store."""
+async def list_tasks(user: AuthUser = Depends(get_current_user)) -> list[dict]:
+    """Return summary of all tasks owned by the authenticated user."""
     store = get_agent_state_store()
-    return [s.to_summary() for s in store.list_all()]
+    if is_auth_required():
+        return [s.to_summary() for s in store.list_all() if s.user_id == user.user_id]
+    return [s.to_summary() for s in store.list_all() if s.user_id in (None, user.user_id)]
 
 
 @router.get("/active", summary="Get active task state and missed events")
-async def get_active_task(tab_id: int | None = None, since_seq: int = 0) -> dict:
+async def get_active_task(
+    tab_id: int | None = None,
+    since_seq: int = 0,
+    user: AuthUser = Depends(get_current_user),
+) -> dict:
     """
     Restore authoritative state and missed events after navigation,
     side-panel reopening, or WebSocket reconnection.
     """
     store = get_agent_state_store()
-    candidates = [s for s in store.list_all() if not s.superseded]
+    if is_auth_required():
+        candidates = [s for s in store.list_all() if not s.superseded and s.user_id == user.user_id]
+    else:
+        candidates = [s for s in store.list_all() if not s.superseded and s.user_id in (None, user.user_id)]
     if tab_id is not None:
         tab_matches = [s for s in candidates if s.tab_id == tab_id]
         if tab_matches:
@@ -100,21 +116,25 @@ async def get_active_task(tab_id: int | None = None, since_seq: int = 0) -> dict
 
 
 @router.get("/{task_id}/state", summary="Get task runtime state")
-async def get_task_state(task_id: str) -> dict:
+async def get_task_state(task_id: str, user: AuthUser = Depends(get_current_user)) -> dict:
     """Return the full runtime state summary for a task."""
-    state = _get_task_or_404(task_id)
+    state = _get_task_or_404(task_id, user)
     return state.to_summary()
 
 
 @router.post("/{task_id}/message", summary="Send message / correction to agent")
-async def send_message(task_id: str, body: MessageRequest) -> dict:
+async def send_message(
+    task_id: str,
+    body: MessageRequest,
+    user: AuthUser = Depends(get_current_user),
+) -> dict:
     """
     Send a user message, correction or clarification to a running task.
 
     If the task is waiting_for_input, the message resumes it.
     If running, it is treated as a correction (increments task version).
     """
-    state = _get_task_or_404(task_id)
+    state = _get_task_or_404(task_id, user)
     orch = get_orchestrator(task_id)
 
     if state.superseded:
@@ -141,9 +161,9 @@ async def send_message(task_id: str, body: MessageRequest) -> dict:
 
 
 @router.post("/{task_id}/pause", summary="Pause task")
-async def pause_task(task_id: str) -> dict:
+async def pause_task(task_id: str, user: AuthUser = Depends(get_current_user)) -> dict:
     """Pause a running task. The task can be resumed later."""
-    state = _get_task_or_404(task_id)
+    state = _get_task_or_404(task_id, user)
     orch = get_orchestrator(task_id)
 
     if state.status not in ("running", "waiting_for_input"):
@@ -163,9 +183,9 @@ async def pause_task(task_id: str) -> dict:
 
 
 @router.post("/{task_id}/resume", summary="Resume paused task")
-async def resume_task(task_id: str) -> dict:
+async def resume_task(task_id: str, user: AuthUser = Depends(get_current_user)) -> dict:
     """Resume a paused task."""
-    state = _get_task_or_404(task_id)
+    state = _get_task_or_404(task_id, user)
     orch = get_orchestrator(task_id)
 
     if state.status != "paused":
@@ -185,9 +205,9 @@ async def resume_task(task_id: str) -> dict:
 
 
 @router.post("/{task_id}/cancel", summary="Cancel task")
-async def cancel_task(task_id: str) -> dict:
+async def cancel_task(task_id: str, user: AuthUser = Depends(get_current_user)) -> dict:
     """Cancel a task immediately. Cannot be undone."""
-    state = _get_task_or_404(task_id)
+    state = _get_task_or_404(task_id, user)
     orch = get_orchestrator(task_id)
 
     if state.superseded:
@@ -214,14 +234,18 @@ async def cancel_task(task_id: str) -> dict:
 
 
 @router.post("/{task_id}/approval", summary="Approve or reject pending action")
-async def resolve_approval(task_id: str, body: ApprovalRequest) -> dict:
+async def resolve_approval(
+    task_id: str,
+    body: ApprovalRequest,
+    user: AuthUser = Depends(get_current_user),
+) -> dict:
     """
     Approve or reject the pending consequential action.
 
     The task_version in the request must match the current task version.
     If it does not, the approval is rejected (stale payload guard).
     """
-    state = _get_task_or_404(task_id)
+    state = _get_task_or_404(task_id, user)
     orch = get_orchestrator(task_id)
 
     if state.pending_approval is None:
