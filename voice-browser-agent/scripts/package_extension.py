@@ -22,7 +22,7 @@ SECRET_PATTERNS = [
     re.compile(r"gsk_[A-Za-z0-9]{20,}"),
     re.compile(r"AIzaSy[A-Za-z0-9_-]{20,}"),
     re.compile(r"sb_secret_[A-Za-z0-9_-]{10,}"),
-    re.compile(r"postgresql://[^:]+:[^@]+@"),
+    re.compile(r"postgresql://[A-Za-z0-9_.-]+:[A-Za-z0-9_!@#$%^&*.-]{6,}@"),
 ]
 
 

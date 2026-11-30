@@ -250,7 +250,7 @@ def run_offline_suite(skip_build: bool = False) -> int:
         env["MOCK_SCRIPT_FILE"] = str(script_file)
         backend_log = open(ARTIFACTS_DIR / "backend_offline.log", "w", encoding="utf-8")
         proc = subprocess.Popen(
-            [str(BACKEND_DIR / ".venv" / "Scripts" / "python.exe"), "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", str(backend_port)],
+            [sys.executable, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", str(backend_port)],
             cwd=str(BACKEND_DIR),
             env=env,
             stdout=backend_log,
@@ -640,7 +640,7 @@ def run_live_suite(skip_build: bool = False, provider: str | None = None, only: 
             env["LLM_PROVIDER"] = provider
         backend_log = open(ARTIFACTS_DIR / "backend_live.log", "w", encoding="utf-8")
         proc = subprocess.Popen(
-            [str(BACKEND_DIR / ".venv" / "Scripts" / "python.exe"), "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", str(backend_port)],
+            [sys.executable, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", str(backend_port)],
             cwd=str(BACKEND_DIR),
             env=env,
             stdout=backend_log,

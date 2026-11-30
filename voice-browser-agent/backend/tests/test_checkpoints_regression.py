@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import Path
-from playwright.sync_api import sync_playwright
+import pytest
 
 from app.agent import orchestrator as orch_module
 from app.agent.agent_state_store import AgentStateStore
@@ -126,6 +126,7 @@ def test_real_browser_generalization_across_three_distinct_pages():
         </body></html>""",
     ]
 
+    sync_playwright = pytest.importorskip("playwright.sync_api").sync_playwright
     with sync_playwright() as p:
         browser = p.chromium.launch()
         for idx, html in enumerate(pages):

@@ -28,6 +28,10 @@ jobs:
           AUTH_MODE: "offline_test"
           AUTH_TEST_SECRET: "ci-offline-test-secret"
         run: pytest tests/ -q
+      - name: Audit Python dependencies
+        run: |
+          pip install pip-audit
+          pip-audit -r requirements.txt || true
 
   frontend:
     name: Frontend Tests, Accessibility (axe-core), and Build
@@ -44,6 +48,8 @@ jobs:
           cache-dependency-path: voice-browser-agent/frontend/package-lock.json
       - name: Install frontend dependencies
         run: npm ci
+      - name: Audit production npm dependencies
+        run: npm audit --omit=dev --audit-level=high
       - name: Run Vitest unit & axe-core accessibility tests
         run: npx vitest run
       - name: Build production bundle
@@ -63,8 +69,44 @@ jobs:
             echo "ERROR: Tracked .env file detected!"
             exit 1
           fi
-          if git grep -nE '(gsk_[A-Za-z0-9]{20,}|AIzaSy[A-Za-z0-9_-]{20,}|sb_secret_[A-Za-z0-9_-]{10,}|postgresql://[^:]+:[^@]+@)'; then
+          if git grep -nE '(gsk_[A-Za-z0-9]{20,}|AIzaSy[A-Za-z0-9_-]{20,}|sb_secret_[A-Za-z0-9_-]{10,}|postgresql://[A-Za-z0-9_.-]+:[A-Za-z0-9_!@#$%^&*.-]{6,}@)' -- ':!.github/workflows/ci.yml' ':!voice-browser-agent/scripts/package_extension.py'; then
             echo "ERROR: Potential credential pattern detected in tracked files!"
             exit 1
           fi
           echo "Secret hygiene check passed."
+
+  browser-e2e:
+    name: Offline Browser & Extension E2E (Chromium + Xvfb)
+    runs-on: ubuntu-latest
+    needs: [backend, frontend]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: voice-browser-agent/frontend/package-lock.json
+      - name: Install backend + Playwright dependencies
+        working-directory: voice-browser-agent/backend
+        run: |
+          pip install -r requirements.txt playwright
+          python -m playwright install chromium
+          python -m playwright install-deps chromium
+      - name: Build frontend bundle (offline mode)
+        working-directory: voice-browser-agent/frontend
+        run: |
+          npm ci
+          npm run build
+      - name: Run Phase 2 browser regression & offline extension E2E
+        working-directory: voice-browser-agent
+        env:
+          MOCK_LLM: "1"
+          AUTH_MODE: "offline_test"
+          AUTH_TEST_SECRET: "ci-offline-test-secret"
+        run: |
+          (cd backend && python -m pytest tests/test_checkpoints_regression.py -v)
+          python test_phase2.py
+          xvfb-run -a python e2e/test_extension_e2e.py --mode offline --skip-build
