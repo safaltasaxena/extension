@@ -98,7 +98,12 @@ def _is_ws_origin_allowed(ws: WebSocket) -> bool:
             return True
         if pattern.endswith("*") and origin.startswith(pattern[:-1]):
             return True
-    # Allow chrome-extension:// origins in production when explicitly permitted via prefix
+    # Allow Chrome extension origins consistently with main.py CORS policy
+    ext_id = os.environ.get("EXTENSION_ID", "").strip()
+    if ext_id and origin == f"chrome-extension://{ext_id}":
+        return True
+    if not ext_id and re.match(r"^chrome-extension://[a-p]{32}$", origin):
+        return True
     if origin.startswith("chrome-extension://") and "chrome-extension://*" in allowed:
         return True
     return False

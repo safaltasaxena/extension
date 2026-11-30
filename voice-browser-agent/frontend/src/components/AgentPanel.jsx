@@ -18,30 +18,9 @@
  * The backend URL is read from the same ws URL logic.
  */
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { resolveBackendHttpUrl } from '../lib/backendConfig.js';
 
-/** Default backend base URL — overridden by chrome.storage.local.backendWsUrl when available. */
-const DEFAULT_BACKEND_URL = 'http://127.0.0.1:8000';
-
-/**
- * Derive HTTP base URL from the extension's configured WebSocket URL
- * (chrome.storage.local.backendWsUrl), falling back to DEFAULT_BACKEND_URL.
- */
-async function resolveBackendUrl() {
-  try {
-    if (typeof chrome !== 'undefined' && chrome.storage?.local?.get) {
-      const data = await chrome.storage.local.get('backendWsUrl');
-      if (data?.backendWsUrl) {
-        return data.backendWsUrl
-          .replace(/^wss:/i, 'https:')
-          .replace(/^ws:/i, 'http:')
-          .replace(/\/ws\/?$/i, '');
-      }
-    }
-  } catch {
-    // Fallback when running outside extension context (e.g. unit tests).
-  }
-  return DEFAULT_BACKEND_URL;
-}
+const resolveBackendUrl = resolveBackendHttpUrl;
 
 /** Maximum timeline entries to keep (prevents unbounded memory). */
 const MAX_TIMELINE = 80;

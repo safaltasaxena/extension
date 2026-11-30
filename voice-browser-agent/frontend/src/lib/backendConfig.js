@@ -4,7 +4,7 @@
 
 export const DEFAULT_BACKEND_WS =
   (typeof import.meta !== 'undefined' && import.meta.env?.VITE_BACKEND_WS_URL) ||
-  'ws://127.0.0.1:8000/ws';
+  'wss://extension-u1zs.onrender.com/ws';
 
 export async function resolveBackendWsUrl() {
   try {

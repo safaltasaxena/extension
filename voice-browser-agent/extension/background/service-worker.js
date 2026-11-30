@@ -38,8 +38,8 @@
 // Constants
 // ---------------------------------------------------------------------------
 
-/** Backend WebSocket URL — read from storage or use default. */
-const DEFAULT_BACKEND_WS = 'ws://127.0.0.1:8000/ws';
+/** Backend WebSocket URL — read from storage or use hosted Render backend. */
+const DEFAULT_BACKEND_WS = 'wss://extension-u1zs.onrender.com/ws';
 
 /** Heartbeat interval in ms. Keep below Chrome's 30-second idle limit. */
 const HEARTBEAT_INTERVAL_MS = 20_000;
@@ -747,8 +747,19 @@ function handleAgentMessage(msg) {
 // Service worker lifecycle
 // ---------------------------------------------------------------------------
 
-chrome.runtime.onInstalled.addListener(() => {
+chrome.runtime.onInstalled.addListener(async () => {
   console.log('[VBA] Extension installed.');
+  try {
+    const data = await chrome.storage.local.get('backendWsUrl');
+    if (
+      data?.backendWsUrl === 'ws://127.0.0.1:8000/ws' ||
+      data?.backendWsUrl === 'ws://localhost:8000/ws'
+    ) {
+      await chrome.storage.local.remove('backendWsUrl');
+    }
+  } catch {
+    // Ignore storage cleanup errors
+  }
   connectBackend();
 });
 
