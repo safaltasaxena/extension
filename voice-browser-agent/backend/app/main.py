@@ -8,6 +8,7 @@ Phase 3 additions:
 """
 import logging
 import os
+from contextlib import asynccontextmanager
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, Request, status
@@ -55,10 +56,56 @@ def _build_cors_origins() -> tuple[list[str], str | None]:
 
 _cors_origins, _cors_regex = _build_cors_origins()
 
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    load_dotenv()
+    if is_production_env():
+        if os.environ.get("MOCK_LLM", "") == "1":
+            raise RuntimeError("MOCK_LLM=1 is forbidden in production.")
+        if os.environ.get("AUTH_MODE", "").strip().lower() == "disabled":
+            raise RuntimeError("AUTH_MODE=disabled is forbidden in production.")
+        if not os.environ.get("SUPABASE_URL", "").strip() or not os.environ.get("SUPABASE_PUBLISHABLE_KEY", "").strip():
+            raise RuntimeError("SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY are required in production.")
+        if not os.environ.get("ALLOWED_ORIGINS", "").strip():
+            logger.warning("ALLOWED_ORIGINS is empty in production; only chrome-extension:// origins will be matched.")
+    provider = os.environ.get("LLM_PROVIDER", "groq").strip().lower()
+    if provider == "groq":
+        model = os.environ.get("GROQ_MODEL", "openai/gpt-oss-120b")
+        key_present = bool(os.environ.get("GROQ_API_KEY", ""))
+        key_name = "GROQ_API_KEY"
+    elif provider == "gemini":
+        model = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
+        key_present = bool(os.environ.get("GEMINI_API_KEY", ""))
+        key_name = "GEMINI_API_KEY"
+    else:
+        model = "<unknown>"
+        key_present = False
+        key_name = "API_KEY"
+
+    if key_present:
+        logger.info(
+            "Voice Browser Agent backend started (provider=%s, model=%s, key present).",
+            provider, model,
+        )
+    else:
+        logger.warning(
+            "Voice Browser Agent backend started — provider=%s model=%s, %s not set. "
+            "Set MOCK_LLM=1 for offline mock mode.",
+            provider, model, key_name,
+        )
+
+    yield
+
+    await cancel_active_orchestrators()
+    clear_token_cache()
+    logger.info("Voice Browser Agent backend shutting down cleanly.")
+
+
 app = FastAPI(
     title="Voice Browser Agent",
     version="0.4.0",
     description="Production-ready backend API for the Voice Browser Agent (Phase 4).",
+    lifespan=lifespan,
 )
 
 app.add_middleware(
@@ -98,49 +145,3 @@ app.include_router(tasks_router)
 app.include_router(memory_router)
 app.include_router(ws_router)
 app.include_router(actions_router)
-
-
-@app.on_event("startup")
-async def on_startup() -> None:
-    load_dotenv()
-    if is_production_env():
-        if os.environ.get("MOCK_LLM", "") == "1":
-            raise RuntimeError("MOCK_LLM=1 is forbidden in production.")
-        if os.environ.get("AUTH_MODE", "").strip().lower() == "disabled":
-            raise RuntimeError("AUTH_MODE=disabled is forbidden in production.")
-        if not os.environ.get("SUPABASE_URL", "").strip() or not os.environ.get("SUPABASE_PUBLISHABLE_KEY", "").strip():
-            raise RuntimeError("SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY are required in production.")
-        if not os.environ.get("ALLOWED_ORIGINS", "").strip():
-            logger.warning("ALLOWED_ORIGINS is empty in production; only chrome-extension:// origins will be matched.")
-    provider = os.environ.get("LLM_PROVIDER", "groq").strip().lower()
-    if provider == "groq":
-        model = os.environ.get("GROQ_MODEL", "openai/gpt-oss-120b")
-        key_present = bool(os.environ.get("GROQ_API_KEY", ""))
-        key_name = "GROQ_API_KEY"
-    elif provider == "gemini":
-        model = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
-        key_present = bool(os.environ.get("GEMINI_API_KEY", ""))
-        key_name = "GEMINI_API_KEY"
-    else:
-        model = "<unknown>"
-        key_present = False
-        key_name = "API_KEY"
-
-    if key_present:
-        logger.info(
-            "Voice Browser Agent backend started (provider=%s, model=%s, key present).",
-            provider, model,
-        )
-    else:
-        logger.warning(
-            "Voice Browser Agent backend started — provider=%s model=%s, %s not set. "
-            "Set MOCK_LLM=1 for offline mock mode.",
-            provider, model, key_name,
-        )
-
-
-@app.on_event("shutdown")
-async def on_shutdown() -> None:
-    await cancel_active_orchestrators()
-    clear_token_cache()
-    logger.info("Voice Browser Agent backend shutting down cleanly.")
