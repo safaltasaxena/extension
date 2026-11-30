@@ -20,6 +20,11 @@
  *   lastEvent   {object}   Most recent backend event message.
  */
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { resolveBackendWsUrl } from '../lib/backendConfig.js';
+
+export function isExtensionRuntime() {
+  return typeof chrome !== 'undefined' && Boolean(chrome.runtime?.sendMessage);
+}
 
 export function useBackend() {
   const [connected, setConnected] = useState(false);
@@ -29,12 +34,77 @@ export function useBackend() {
 
   // Track whether the component is still mounted to avoid state updates on unmount.
   const mountedRef = useRef(true);
+  const wsRef = useRef(null);
 
   // ---------------------------------------------------------------------------
   // Initial active-tab lookup and connection status
   // ---------------------------------------------------------------------------
   useEffect(() => {
     mountedRef.current = true;
+
+    if (!isExtensionRuntime()) {
+      // Web evaluation fallback (e.g. Docker Compose on http://localhost:3000)
+      let reconnectTimer = null;
+      let closedByUnmount = false;
+
+      async function connectWebEval() {
+        const wsUrl = await resolveBackendWsUrl();
+        if (closedByUnmount || !mountedRef.current) return;
+        setConnectionState('connecting');
+        try {
+          const ws = new WebSocket(wsUrl);
+          wsRef.current = ws;
+          ws.onopen = () => {
+            if (!mountedRef.current) return;
+            setConnected(true);
+            setConnectionState('connected');
+          };
+          ws.onmessage = (ev) => {
+            if (!mountedRef.current) return;
+            try {
+              const msg = JSON.parse(ev.data);
+              if (msg.type === 'PONG') return;
+              setLastEvent(msg);
+            } catch {
+              // Ignore non-JSON frames
+            }
+          };
+          ws.onclose = () => {
+            if (!mountedRef.current) return;
+            setConnected(false);
+            setConnectionState('disconnected');
+            if (!closedByUnmount) {
+              reconnectTimer = setTimeout(connectWebEval, 2000);
+            }
+          };
+          ws.onerror = () => {
+            // onclose handles reconnect
+          };
+        } catch {
+          setConnected(false);
+          setConnectionState('disconnected');
+          if (!closedByUnmount) {
+            reconnectTimer = setTimeout(connectWebEval, 2000);
+          }
+        }
+      }
+
+      setActiveTab({
+        id: null,
+        url: typeof window !== 'undefined' ? window.location.href : 'http://localhost:3000',
+        title: 'Web Evaluation Mode (Extension not attached)',
+      });
+      connectWebEval();
+
+      return () => {
+        mountedRef.current = false;
+        closedByUnmount = true;
+        if (reconnectTimer) clearTimeout(reconnectTimer);
+        if (wsRef.current) {
+          try { wsRef.current.close(); } catch {}
+        }
+      };
+    }
 
     // Ask the background worker for the currently active tab.
     chrome.runtime.sendMessage({ type: 'GET_ACTIVE_TAB' }, (response) => {
@@ -99,7 +169,7 @@ export function useBackend() {
     }
 
     // chrome.tabs is available in extension pages (side panel).
-    if (chrome.tabs && chrome.tabs.onActivated) {
+    if (isExtensionRuntime() && chrome.tabs && chrome.tabs.onActivated) {
       chrome.tabs.onActivated.addListener(handleTabActivated);
       return () => chrome.tabs.onActivated.removeListener(handleTabActivated);
     }
@@ -110,13 +180,27 @@ export function useBackend() {
   // ---------------------------------------------------------------------------
 
   /**
-   * Sends a user command to the backend via the background service worker.
-   * Records the active tab at the time of submission.
+   * Sends a user command to the backend via the background service worker,
+   * or directly over WebSocket in web evaluation mode.
    *
    * @param {string} text - The goal or command text from the user.
    */
   const submitCommand = useCallback((text, conversationId = null) => {
     const tab = activeTab || {};
+    if (!isExtensionRuntime()) {
+      const ws = wsRef.current;
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({
+          type: 'SUBMIT_COMMAND',
+          command: text,
+          tabId: null,
+          url: tab.url || '',
+          title: tab.title || '',
+          conversation_id: conversationId,
+        }));
+      }
+      return;
+    }
     chrome.runtime.sendMessage({
       type: 'SUBMIT_COMMAND',
       command: text,

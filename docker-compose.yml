@@ -1,0 +1,35 @@
+# Local Evaluation Stack — starts without any .env file or external API keys.
+# Runs in offline simulated mode (MOCK_LLM=1, AUTH_MODE=disabled) on http://localhost:3000.
+# Production deployments on Render and Cloudflare Pages remain completely separate.
+
+services:
+  backend:
+    build:
+      context: ./voice-browser-agent/backend
+      dockerfile: Dockerfile
+    ports:
+      - "8000:8000"
+    environment:
+      ENV: development
+      MOCK_LLM: "1"
+      AUTH_MODE: disabled
+      LLM_PROVIDER: groq
+      GROQ_MODEL: qwen/qwen3.8-27b
+      ALLOWED_ORIGINS: http://localhost:3000,http://127.0.0.1:3000
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  frontend:
+    build:
+      context: ./voice-browser-agent/frontend
+      dockerfile: Dockerfile.web
+      args:
+        VITE_BACKEND_WS_URL: ws://localhost:8000/ws
+    ports:
+      - "3000:3000"
+    depends_on:
+      backend:
+        condition: service_healthy

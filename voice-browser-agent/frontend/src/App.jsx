@@ -17,7 +17,7 @@ import { AgentPanel } from './components/AgentPanel.jsx';
 import { AuthScreen } from './components/AuthScreen.jsx';
 import { HistoryDrawer } from './components/HistoryDrawer.jsx';
 import { MemorySettingsModal } from './components/MemorySettingsModal.jsx';
-import { useBackend } from './hooks/useBackend.js';
+import { isExtensionRuntime, useBackend } from './hooks/useBackend.js';
 import { authFetch } from './lib/backendConfig.js';
 import { isAuthConfigured, restoreSession, signOut } from './lib/supabaseAuth.js';
 
@@ -171,6 +171,16 @@ export default function App() {
 
       case 'TASK_EVENT':
         addEntry('agent', lastEvent.message || JSON.stringify(lastEvent));
+        break;
+
+      case 'AGENT_OBSERVE':
+      case 'AGENT_EXECUTE':
+        if (!isExtensionRuntime()) {
+          addEntry(
+            'status',
+            'Browser-tab automation requires the Chrome MV3 extension. Download & load the unpacked extension to inspect or act on external browser tabs.'
+          );
+        }
         break;
 
       case 'ERROR':
@@ -358,6 +368,30 @@ export default function App() {
       <ConnectionStatus connected={connected} connectionState={connectionState} />
       <TabInfo tab={activeTab} />
 
+      {!isExtensionRuntime() && (
+        <aside style={styles.evalBanner} aria-label="Web evaluation mode notice">
+          <strong>Offline Web Evaluation Mode</strong> (simulated AI via <code>MOCK_LLM=1</code>, no API keys required):
+          conversation history, deterministic memory commands (e.g. <code>Remember that my preferred country is India.</code>),
+          and accessibility controls run here. Live Groq inference &amp; Supabase Auth require configured credentials, and live
+          webpage automation requires the Chrome extension:{' '}
+          <a
+            href="https://extension-7g6.pages.dev/downloads/voice-browser-agent-extension.zip"
+            style={styles.evalLink}
+          >
+            Download Extension ZIP
+          </a>{' '}
+          &middot;{' '}
+          <a
+            href="https://extension-7g6.pages.dev/#install"
+            target="_blank"
+            rel="noopener noreferrer"
+            style={styles.evalLink}
+          >
+            Install Guide
+          </a>
+        </aside>
+      )}
+
       <HistoryDrawer
         open={showHistory}
         conversations={conversations}
@@ -479,5 +513,18 @@ const styles = {
     border: '1px solid #999',
     borderRadius: 3,
     color: '#666',
+  },
+  evalBanner: {
+    padding: '8px 12px',
+    background: '#f5f3ff',
+    borderBottom: '1px solid #ddd6fe',
+    color: '#1e1b4b',
+    fontSize: 12,
+    lineHeight: 1.45,
+    flexShrink: 0,
+  },
+  evalLink: {
+    color: '#5b21b6',
+    fontWeight: 700,
   },
 };

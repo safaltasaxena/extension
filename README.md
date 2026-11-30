@@ -15,6 +15,22 @@ It is built for accessibility-first users, knowledge workers, and developers who
 
 ---
 
+## Quick Start (Local Docker Evaluation)
+
+Run the entire evaluation environment with one command—**no `.env` file, Groq API key, or Supabase credentials required**:
+
+```bash
+docker compose up --build
+```
+
+Open **`http://localhost:3000`** in your browser.
+
+- **Works offline (`MOCK_LLM=1`, simulated responses):** Evaluation interface, simulated conversational replies, deterministic memory commands (`"Remember that my preferred country is India."`, `"What is my preferred country?"`), conversation history CRUD, and keyboard/high-contrast accessibility controls.
+- **Requires live credentials:** Real Groq LLM reasoning (`GROQ_API_KEY`) and multi-user Supabase authentication/RLS (`SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`).
+- **Requires the Chrome MV3 extension:** Live DOM inspection, clicking, form filling, and approval gates on external browser tabs. Download the production extension ZIP directly from the banner or [extension-7g6.pages.dev](https://extension-7g6.pages.dev/downloads/voice-browser-agent-extension.zip).
+
+---
+
 ## What Makes This Different
 
 ### Voice-First Browser Interaction
@@ -264,6 +280,50 @@ This project transparently adapts proven browser-agent primitives and pairs them
     ├── scripts/                          # Extension ZIP packager & local verification script
     └── supabase/migrations/              # PostgreSQL schema, grants, and RLS policies
 ```
+
+---
+
+## Hackathon MVP & Future Roadmap
+
+The current submission validates the core interaction model: users can speak naturally to understand and operate websites while retaining control, visibility, and personalization. See [ROADMAP.md](docs/ROADMAP.md) for the full roadmap.
+
+### Built During the Hackathon (Verified)
+- Voice-first browser interaction using Wispr Flow dictation into the side-panel input.
+- General-purpose DOM-based browser automation (`12` browser action tools + `4` control tools).
+- Contextual webpage intelligence (`read_page` heading hierarchy, `find_elements` beyond 400 controls, structured answers).
+- Multi-action execution with parallel form-field batching.
+- Interruptible execution (pause, resume, stop/cancel, and live mid-task corrections).
+- Human approval and rejection gates bound to task version and target payload.
+- Semantic and episodic memory (zero-LLM deterministic CRUD, consent controls, and verified task recall).
+- Persistent conversation history with per-conversation asynchronous response binding.
+- Action verification and HMAC-attested action receipts.
+- Supabase authentication and Row-Level Security (RLS) account isolation.
+- Tested prompt-injection and memory-poisoning defenses (`fixture-f-malicious-text.html`, `contains_false_memory_claim()`).
+- Accessibility controls (keyboard navigation, `Escape` modals, ARIA status, `prefers-reduced-motion`, high-contrast mode, `axe-core` suite).
+- Agent transparency and diagnostics (`AgentPanel` + `DiagnosticPanel`).
+- Automated offline evaluations (`182` backend, `25` frontend, `10` browser regression, `9` offline extension E2E) and GitHub Actions CI.
+- Hosted production deployment (Render API, Cloudflare Pages landing/ZIP, Supabase) and packaged extension distribution. *(Root `docker-compose.yml` is also included for key-less evaluation; live container execution awaits Docker Desktop daemon verification.)*
+
+### Future Implementations *(Planned — Not Yet Implemented)*
+
+- **Performance & Inference Economics:** Lower latency, further context/token optimization, complexity-based model routing, provider fallback / smaller local models, and improved caching.
+- **Browser Intelligence:** Hybrid DOM + visual understanding, stronger support for complex dynamic SPAs, better iframe/Shadow DOM/canvas interaction, more robust multi-tab workflows, and improved recovery from DOM changes.
+- **Voice Experience:** More seamless hands-free interaction, multilingual and Indian regional-language support, alternative speech provider support, and improved hands-free interruption/correction.
+- **Memory & Personalization:** Advanced preference retrieval, optional reusable workflow templates, granular user-controlled retention, and richer personalization without extra inference cost.
+- **Security & Reliability:** Expanded adversarial evaluations, stronger prompt-injection defenses, larger real-world website benchmarks, broader action verification, and independent security/accessibility audits.
+- **Production & Distribution:** Chrome Web Store publication, cross-browser compatibility, horizontally scalable infrastructure, improved provider failure recovery, optional self-hosted deployment, and sustainable usage/pricing tiers.
+
+---
+
+## External Dependencies & Risk Mitigation
+
+| Dependency | Role | Existing Safeguards | Proposed Fallback Strategy |
+|---|---|---|---|
+| **Groq (`qwen/qwen3.8-27b`)** | Native tool-calling inference | `_ProviderRateGate` ITPM/TPD pacing, graceful quota-exhaustion pause, offline `MOCK_LLM=1` mode | Configurable provider adapter (`gemini` / OpenAI-compatible) and future local/edge model routing |
+| **Supabase** | Auth + PostgreSQL (RLS) | User-JWT PostgREST (no `service_role` key required), HMAC receipt attestation, `InMemoryPersistenceStore` for offline CI | Portable SQL migration (`001_initial_schema.sql`) and standard PostgreSQL compatibility for self-hosting |
+| **Render** | FastAPI backend hosting | `ConnectionStatus` cold-start `"Server waking up"` state, bounded WS retries, stateless-safe reconnect (no replay) | Standard `Dockerfile` enables migration to any container host (Fly.io, Railway, Cloud Run, self-hosted) |
+| **Cloudflare Pages** | Static landing + ZIP hosting | Static HTML/assets with zero runtime backend dependency; `scripts/package_extension.py` also builds local `dist/` ZIP | GitHub Releases / any static CDN |
+| **Wispr Flow** | OS-level voice dictation | No SDK lock-in; standard textarea input supports keyboard typing and any OS dictation tool | Built-in text input (`Enter` / `Ctrl+Enter`) and future optional speech-provider adapters |
 
 ---
 
